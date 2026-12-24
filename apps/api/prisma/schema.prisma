@@ -1,45 +1,119 @@
-// iSoftErp Next: Phase 0 schema.
-// Shared database, tenant_id on every tenant-owned table, RLS applied in migration 0002.
-// Prisma cannot express RLS policies; they live in hand-written SQL.
+// iSoftErp Next: schema through Phase 1.
+// Tenant-owned tables carry tenant_id and are protected by RLS (migrations 0002, 0003).
+// Global tables (users, organisations, tenants) have no RLS; they are read through
+// resolver functions or by the owner role.
 
 generator client {
   provider = "prisma-client-js"
 }
 
 datasource db {
-  provider = "postgresql"
+  provider  = "postgresql"
   // Runtime client connects as the restricted role (no BYPASSRLS).
   url       = env("DATABASE_URL")
   // Migrations (prisma migrate) connect as the owner role.
   directUrl = env("DATABASE_ADMIN_URL")
 }
 
-// Tenants table is not tenant-scoped. The runtime role cannot read it directly;
-// it resolves schools through the resolve_tenant_by_code() function (migration 0002).
-model Tenant {
+model Organisation {
   id        BigInt   @id @default(autoincrement())
   publicId  String   @unique @default(uuid()) @db.Uuid @map("public_id")
   code      String   @unique @db.VarChar(32)
   name      String   @db.VarChar(200)
-  status    String   @default("active") @db.VarChar(20)
-  logoKey   String?  @map("logo_key") @db.VarChar(500)
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  students Student[]
-  receipts Receipt[]
-  counters ReceiptCounter[]
+  tenants Tenant[]
+
+  @@map("organisations")
+}
+
+model Tenant {
+  id             BigInt    @id @default(autoincrement())
+  publicId       String    @unique @default(uuid()) @db.Uuid @map("public_id")
+  code           String    @unique @db.VarChar(32)
+  name           String    @db.VarChar(200)
+  status         String    @default("active") @db.VarChar(20)
+  logoKey        String?   @map("logo_key") @db.VarChar(500)
+  organisationId BigInt?   @map("organisation_id")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organisation Organisation? @relation(fields: [organisationId], references: [id])
+  students     Student[]
+  receipts     Receipt[]
+  counters     ReceiptCounter[]
+  memberships  Membership[]
+  entitlements Entitlement[]
+  auditLogs    AuditLog[]
 
   @@map("tenants")
+}
+
+model User {
+  id           BigInt   @id @default(autoincrement())
+  publicId     String   @unique @default(uuid()) @db.Uuid @map("public_id")
+  email        String   @unique @db.VarChar(254)
+  fullName     String   @map("full_name") @db.VarChar(200)
+  passwordHash String?  @map("password_hash") @db.VarChar(100)
+  status       String   @default("active") @db.VarChar(20)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  memberships Membership[]
+  auditLogs   AuditLog[]
+
+  @@map("users")
+}
+
+model Membership {
+  id        BigInt   @id @default(autoincrement())
+  tenantId  BigInt   @map("tenant_id")
+  userId    BigInt   @map("user_id")
+  roleCode  String   @map("role_code") @db.VarChar(32)
+  status    String   @default("active") @db.VarChar(20)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  user   User   @relation(fields: [userId], references: [id])
+
+  @@unique([tenantId, userId])
+  @@map("memberships")
+}
+
+model Entitlement {
+  tenantId   BigInt  @map("tenant_id")
+  moduleCode String  @map("module_code") @db.VarChar(64)
+  enabled    Boolean @default(true)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@id([tenantId, moduleCode])
+  @@map("entitlements")
+}
+
+model AuditLog {
+  id          BigInt   @id @default(autoincrement())
+  tenantId    BigInt?  @map("tenant_id")
+  actorUserId BigInt?  @map("actor_user_id")
+  action      String   @db.VarChar(100)
+  entity      String?  @db.VarChar(64)
+  entityId    String?  @map("entity_id") @db.VarChar(64)
+  detail      Json?    @db.JsonB
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant Tenant? @relation(fields: [tenantId], references: [id])
+  actor  User?   @relation(fields: [actorUserId], references: [id])
+
+  @@map("audit_log")
 }
 
 model Student {
   id          BigInt   @id @default(autoincrement())
   publicId    String   @unique @default(uuid()) @db.Uuid @map("public_id")
   tenantId    BigInt   @map("tenant_id")
-  tenant      Tenant   @relation(fields: [tenantId], references: [id])
   studentCode String   @map("student_code") @db.VarChar(40)
   fullName    String   @map("full_name") @db.VarChar(200)
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
 
   @@unique([tenantId, studentCode])
   @@map("students")
@@ -49,12 +123,13 @@ model Receipt {
   id           BigInt   @id @default(autoincrement())
   publicId     String   @unique @default(uuid()) @db.Uuid @map("public_id")
   tenantId     BigInt   @map("tenant_id")
-  tenant       Tenant   @relation(fields: [tenantId], references: [id])
   academicYear String   @map("academic_year") @db.VarChar(9)
   receiptSeq   BigInt   @map("receipt_seq")
   receiptNo    String   @map("receipt_no") @db.VarChar(60)
   amount       Decimal  @db.Decimal(18, 2)
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
 
   @@unique([tenantId, academicYear, receiptSeq])
   @@unique([tenantId, receiptNo])
@@ -63,9 +138,10 @@ model Receipt {
 
 model ReceiptCounter {
   tenantId     BigInt @map("tenant_id")
-  tenant       Tenant @relation(fields: [tenantId], references: [id])
   academicYear String @map("academic_year") @db.VarChar(9)
   lastValue    BigInt @default(0) @map("last_value")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
 
   @@id([tenantId, academicYear])
   @@map("receipt_counters")
