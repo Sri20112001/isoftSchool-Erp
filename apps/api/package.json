@@ -13,7 +13,7 @@
     "db:migrate": "prisma migrate deploy",
     "db:migrate:dev": "prisma migrate dev",
     "db:reset:test": "node --env-file=../../.env scripts/reset-test-db.js",
-    "test": "node --env-file=../../.env --test --test-concurrency=1 test/"
+    "test": "node --env-file=../../.env --test --test-concurrency=1 'test/**/*.test.js'"
   },
   "dependencies": {
     "@prisma/client": "6.19.3",
