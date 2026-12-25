@@ -5,6 +5,7 @@ import { AppError } from "../../lib/errors.js";
 import { ERROR_CODE } from "../../constants/platform.js";
 import { notFound, requirePublicId } from "../../lib/public-id.js";
 import { formatMoney, moneyFromDb, parseMoney, parseSignedMoney } from "../../lib/money.js";
+import { enqueueReceiptNotifications } from "../notifications/notifications.service.js";
 import { requestHash } from "../../lib/idempotency.js";
 
 const money = (decimal) => formatMoney(moneyFromDb(decimal));
@@ -334,7 +335,7 @@ export const addWaiver = (tenantId, actorUserId, studentPublicId, input) =>
  * so both follow the same rules. Throws AppError before any write when it refuses, so a caller can
  * handle the refusal and keep its transaction. Returns { receipt, replayed }.
  */
-export async function recordPayment(tx, tenantId, actorUserId, input, idempotencyKey) {
+export async function recordPayment(tx, tenantId, actorUserId, input, idempotencyKey, { settlingOrderId = null } = {}) {
   const hash = requestHash(input);
   const student = await tx.student.findUnique({ where: { publicId: requirePublicId(input.studentId, "Student") } });
   if (!student) throw notFound("Student");
@@ -368,6 +369,19 @@ export async function recordPayment(tx, tenantId, actorUserId, input, idempotenc
     if (dup) throw new AppError(409, ERROR_CODE.CONFLICT, "That bank or instrument reference is already recorded");
   }
 
+  // A portal payment still in progress holds the ledger, so the counter cannot take money the parent is paying.
+  const pending = await tx.paymentOrder.count({
+    where: {
+      studentId: student.id,
+      academicYearId: year.id,
+      status: "created",
+      ...(settlingOrderId ? { id: { not: settlingOrderId } } : {}),
+    },
+  });
+  if (pending > 0) {
+    throw new AppError(409, ERROR_CODE.CONFLICT, "An online payment is pending for this student. Try again once it settles or expires.");
+  }
+
   const seq = await nextReceiptSeq(tx, tenantId, year.code);
   let receipt;
   try {
@@ -389,6 +403,7 @@ export async function recordPayment(tx, tenantId, actorUserId, input, idempotenc
   }
 
   const presented = presentReceipt(receipt);
+  await enqueueReceiptNotifications(tx, tenantId, { receipt, student });
   if (idempotencyKey) {
     await tx.idempotencyKey.create({
       data: {
@@ -451,4 +466,10 @@ export async function voidReceipt(tenantId, actorUserId, receiptPublicId, reason
     });
     return presentReceipt(updated);
   });
+}
+
+/** Amount received so far for a student and year, in paise. Voided receipts do not count. */
+export async function paidPaise(tx, studentId, academicYearId) {
+  const r = await tx.receipt.aggregate({ where: { studentId, academicYearId, voidedAt: null }, _sum: { amount: true } });
+  return moneyFromDb(r._sum.amount ?? 0);
 }

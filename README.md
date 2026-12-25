@@ -68,3 +68,30 @@ Mock provider (tests and local work only):
 - Signatures are HMAC-SHA256 of the raw body, sent in the `x-payment-signature` header.
 
 Tests: `npm run test:unit` covers the mock provider. `npm run test:sql` includes `verify-admissions-payments.mjs`.
+
+## Phase 5: parent portal, notifications, group dashboard
+
+What is built: parent links and dues, instalment plans, a notification outbox with a worker, per-school totals, and the group summary. Real email and WhatsApp senders, the frontend, and group drill-down are not built.
+
+Parent portal (`/api/v1/portal`, role `parent`, permissions `portal.read` and `portal.pay`):
+- A parent sees a student only through a guardian link. A student they are not linked to returns the same 404 as a student that does not exist.
+- `GET /students`, `GET /students/:id/dues`, `POST /students/:id/payments` (needs an `Idempotency-Key`), `GET /receipts/:id/pdf`.
+- Staff link an existing account with `POST /portal/links` (`members.manage`). The account must already exist. A school membership with role `parent` is created if none exists.
+
+Instalments (`/api/v1/fees/instalments/:studentId`):
+- `PUT` replaces the plan for a student and year (`fees.manage`). The plan must add up to the year's outstanding balance, with at most 12 instalments and due dates in order.
+- An instalment is paid once cumulative payments reach its cumulative amount. It is overdue after a 7-day grace period.
+
+Notifications and the worker:
+- A receipt queues an email to each linked parent and a WhatsApp message to the guardian phone, in the same transaction as the receipt.
+- `npm run worker` runs once a minute for each active school. It expires unpaid portal payments after 30 minutes, sends queued messages, and refreshes school totals every 15 minutes.
+- A message that fails is retried with backoff up to 5 times, then marked failed. A channel with no sender configured is left queued, not marked sent.
+- Counter collection is refused while a portal payment is pending for the same student and year.
+
+Group dashboard (`GET /api/v1/groups/:orgCode/summary`):
+- Reads the totals table only, through `platform.group_summary`. It returns totals for an organisation only when the signed-in user is an owner of it.
+- Owners are granted in SQL for now, in `organisation_memberships`.
+
+Mock channels (tests and local work only): `NOTIFY_MOCK_ENABLED=true` records messages in memory. Production refuses to start with it enabled.
+
+Tests: `npm run test:unit` covers the instalment, retry, time-zone and template rules. `npm run test:sql` includes `verify-portal-notifications-groups.mjs`.

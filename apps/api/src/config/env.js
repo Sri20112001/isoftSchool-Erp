@@ -33,6 +33,8 @@ const schema = z
     // Mock payment provider, for tests and local work only. Refused in production.
     PAYMENT_MOCK_ENABLED: boolFromString.default("false"),
     PAYMENT_MOCK_SECRET: z.string().min(32, "PAYMENT_MOCK_SECRET must be at least 32 characters").optional(),
+    // Mock notification channels (email, WhatsApp) that record messages in memory. Tests and local work only.
+    NOTIFY_MOCK_ENABLED: boolFromString.default("false"),
   })
   .superRefine((env, ctx) => {
     if (env.PAYMENT_MOCK_ENABLED && !env.PAYMENT_MOCK_SECRET) {
@@ -41,6 +43,9 @@ const schema = z
     if (env.NODE_ENV === "production") {
       if (env.COOKIE_SECURE !== true) {
         ctx.addIssue({ code: "custom", path: ["COOKIE_SECURE"], message: "COOKIE_SECURE must be true in production" });
+      }
+      if (env.NOTIFY_MOCK_ENABLED) {
+        ctx.addIssue({ code: "custom", path: ["NOTIFY_MOCK_ENABLED"], message: "The mock notification channels cannot be enabled in production" });
       }
       if (env.PAYMENT_MOCK_ENABLED) {
         ctx.addIssue({ code: "custom", path: ["PAYMENT_MOCK_ENABLED"], message: "The mock payment provider cannot be enabled in production" });
