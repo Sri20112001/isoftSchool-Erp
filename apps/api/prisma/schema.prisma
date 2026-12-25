@@ -1,0 +1,72 @@
+// iSoftErp Next: Phase 0 schema.
+// Shared database, tenant_id on every tenant-owned table, RLS applied in migration 0002.
+// Prisma cannot express RLS policies; they live in hand-written SQL.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  // Runtime client connects as the restricted role (no BYPASSRLS).
+  url       = env("DATABASE_URL")
+  // Migrations (prisma migrate) connect as the owner role.
+  directUrl = env("DATABASE_ADMIN_URL")
+}
+
+// Tenants table is not tenant-scoped. The runtime role cannot read it directly;
+// it resolves schools through the resolve_tenant_by_code() function (migration 0002).
+model Tenant {
+  id        BigInt   @id @default(autoincrement())
+  publicId  String   @unique @default(uuid()) @db.Uuid @map("public_id")
+  code      String   @unique @db.VarChar(32)
+  name      String   @db.VarChar(200)
+  status    String   @default("active") @db.VarChar(20)
+  logoKey   String?  @map("logo_key") @db.VarChar(500)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  students Student[]
+  receipts Receipt[]
+  counters ReceiptCounter[]
+
+  @@map("tenants")
+}
+
+model Student {
+  id          BigInt   @id @default(autoincrement())
+  publicId    String   @unique @default(uuid()) @db.Uuid @map("public_id")
+  tenantId    BigInt   @map("tenant_id")
+  tenant      Tenant   @relation(fields: [tenantId], references: [id])
+  studentCode String   @map("student_code") @db.VarChar(40)
+  fullName    String   @map("full_name") @db.VarChar(200)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([tenantId, studentCode])
+  @@map("students")
+}
+
+model Receipt {
+  id           BigInt   @id @default(autoincrement())
+  publicId     String   @unique @default(uuid()) @db.Uuid @map("public_id")
+  tenantId     BigInt   @map("tenant_id")
+  tenant       Tenant   @relation(fields: [tenantId], references: [id])
+  academicYear String   @map("academic_year") @db.VarChar(9)
+  receiptSeq   BigInt   @map("receipt_seq")
+  receiptNo    String   @map("receipt_no") @db.VarChar(60)
+  amount       Decimal  @db.Decimal(18, 2)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([tenantId, academicYear, receiptSeq])
+  @@unique([tenantId, receiptNo])
+  @@map("receipts")
+}
+
+model ReceiptCounter {
+  tenantId     BigInt @map("tenant_id")
+  tenant       Tenant @relation(fields: [tenantId], references: [id])
+  academicYear String @map("academic_year") @db.VarChar(9)
+  lastValue    BigInt @default(0) @map("last_value")
+
+  @@id([tenantId, academicYear])
+  @@map("receipt_counters")
+}
