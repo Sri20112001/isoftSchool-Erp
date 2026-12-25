@@ -1,3 +1,5 @@
+import { getSchoolProfile, updateSchoolProfile } from "../school/school-profile.service.js";
+import { schoolProfileInput } from "../school/school-profile.schemas.js";
 import { Router } from "express";
 import { z } from "zod";
 import { idToString } from "../../lib/serialize.js";
@@ -46,3 +48,13 @@ tenantRouter.put("/school/logo", requirePermission(PERMISSION.SCHOOL_SETTINGS), 
   const body = parseOrThrow(logoBody, req.body);
   res.json(await setSchoolLogo(req.tenant.id, req.session.userId, body.contentType, body.dataBase64));
 });
+
+tenantRouter.get("/school/profile", requirePermission(PERMISSION.SCHOOL_READ), async (req, res) => {
+  res.json(await getSchoolProfile(req.tenant.id));
+});
+
+tenantRouter.put("/school/profile", requirePermission(PERMISSION.SCHOOL_SETTINGS), async (req, res) => {
+  const input = parseOrThrow(schoolProfileInput, req.body);
+  res.json(await updateSchoolProfile(req.tenant.id, req.session.userId, input));
+});
+

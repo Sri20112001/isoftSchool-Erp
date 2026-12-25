@@ -478,3 +478,16 @@ model SchoolAggregate {
 
   @@map("school_aggregates")
 }
+
+// School profile, shown on printed documents. One row per school, created on first save.
+model SchoolProfile {
+  tenantId       BigInt   @id @map("tenant_id")
+  address        String?  @db.VarChar(500)
+  phone          String?  @db.VarChar(20)
+  email          String?  @db.VarChar(254)
+  registrationNo String?  @map("registration_no") @db.VarChar(60)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("school_profiles")
+}
+
