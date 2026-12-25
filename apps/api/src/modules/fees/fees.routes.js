@@ -15,6 +15,8 @@ import {
 import * as svc from "./fees.service.js";
 import { requireIdempotencyKey } from "../../lib/idempotency.js";
 import { renderReceiptPdf } from "./receipt-pdf.js";
+import { z } from "zod";
+import { renderFeeStructurePdf } from "./fee-structure-pdf.js";
 
 export const feesRouter = Router();
 
@@ -82,3 +84,14 @@ feesRouter.post("/students/:studentId/waivers", manage, async (req, res) => {
   const input = parseOrThrow(waiverInput, req.body);
   res.status(201).json(await svc.addWaiver(req.tenant.id, actor(req), req.params.studentId, input));
 });
+
+const structureQuery = z.object({ academicYearId: z.uuid(), classId: z.uuid() });
+feesRouter.get("/structure/pdf", read, async (req, res) => {
+  const q = parseOrThrow(structureQuery, req.query);
+  const { structure, logo } = await svc.feeStructureForPrint(req.tenant.id, q.academicYearId, q.classId);
+  const pdf = await renderFeeStructurePdf({ school: { name: req.tenant.name }, ...structure, logo });
+  res.setHeader("Content-Type", "application/pdf");
+  res.setHeader("Content-Disposition", `inline; filename="fee-structure-${structure.className.replace(/\s+/g, "-")}-${structure.academicYear}.pdf"`);
+  res.send(pdf);
+});
+

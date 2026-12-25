@@ -424,3 +424,57 @@ model PaymentOrder {
   @@unique([provider, providerOrderId], map: "payment_orders_provider_order_key")
   @@map("payment_orders")
 }
+
+// Phase 5. Scalar fields only, as above; composite foreign keys live in migration 0010.
+model GuardianLink {
+  id        BigInt   @id @default(autoincrement())
+  tenantId  BigInt   @map("tenant_id")
+  userId    BigInt   @map("user_id")
+  studentId BigInt   @map("student_id")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([tenantId, userId, studentId])
+  @@map("guardian_links")
+}
+
+model Instalment {
+  id             BigInt   @id @default(autoincrement())
+  tenantId       BigInt   @map("tenant_id")
+  studentId      BigInt   @map("student_id")
+  academicYearId BigInt   @map("academic_year_id")
+  seq            Int
+  dueOn          DateTime @map("due_on") @db.Date
+  amount         Decimal  @db.Decimal(18, 2)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([tenantId, studentId, academicYearId, seq])
+  @@map("instalments")
+}
+
+model Notification {
+  id            BigInt    @id @default(autoincrement())
+  tenantId      BigInt    @map("tenant_id")
+  channel       String    @db.VarChar(20)
+  recipient     String    @db.VarChar(254)
+  template      String    @db.VarChar(60)
+  payload       Json      @db.JsonB
+  status        String    @default("queued") @db.VarChar(20)
+  attempts      Int       @default(0)
+  nextAttemptAt DateTime  @default(now()) @map("next_attempt_at") @db.Timestamptz(6)
+  lastError     String?   @map("last_error") @db.VarChar(300)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  sentAt        DateTime? @map("sent_at") @db.Timestamptz(6)
+
+  @@map("notifications")
+}
+
+model SchoolAggregate {
+  tenantId       BigInt   @id @map("tenant_id")
+  organisationId BigInt?  @map("organisation_id")
+  collections    Decimal  @db.Decimal(18, 2)
+  outstanding    Decimal  @db.Decimal(18, 2)
+  admittedCount  Int      @default(0) @map("admitted_count")
+  refreshedAt    DateTime @map("refreshed_at") @db.Timestamptz(6)
+
+  @@map("school_aggregates")
+}

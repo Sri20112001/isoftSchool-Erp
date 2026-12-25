@@ -8,6 +8,7 @@ import { notFound, requirePublicId } from "../../lib/public-id.js";
 import { formatMoney, moneyFromDb, parseMoney } from "../../lib/money.js";
 import { outstandingPaise, recordPayment, yearOrThrow, lockStudent } from "../fees/fees.service.js";
 import { getProvider } from "./providers/index.js";
+import { ORDER_EXPIRY_MINUTES } from "../../constants/payments.js";
 
 const presentOrder = (o) => ({
   id: o.publicId,
@@ -111,7 +112,8 @@ export async function handleWebhook(providerName, rawBody, signature) {
     const order = await tx.paymentOrder.findUnique({
       where: { provider_providerOrderId: { provider: provider.name, providerOrderId: event.providerOrderId } },
     });
-    if (order.status !== "created") return { status: "already_settled" };
+    // Expired orders can still settle: money the provider captured is never dropped.
+    if (order.status === "paid" || order.status === "needs_review") return { status: "already_settled" };
 
     if (moneyFromDb(order.amount) !== event.amountPaise) {
       await tx.paymentOrder.update({
@@ -135,6 +137,7 @@ export async function handleWebhook(providerName, rawBody, signature) {
           reference: event.paymentId ?? event.eventId,
         },
         webhookKey(provider.name, event.eventId),
+        { settlingOrderId: order.id },
       );
       const receiptRow = await tx.receipt.findUnique({ where: { publicId: receipt.id } });
       await tx.paymentOrder.update({
@@ -154,5 +157,17 @@ export async function handleWebhook(providerName, rawBody, signature) {
       }
       throw err;
     }
+  });
+}
+
+/** Marks orders that were never paid as expired, so they stop holding the student's ledger. */
+export async function expireStaleOrders(tenantId, now = new Date()) {
+  const cutoff = new Date(now.getTime() - ORDER_EXPIRY_MINUTES * 60_000);
+  return withTenant(tenantId, async (tx) => {
+    const r = await tx.paymentOrder.updateMany({
+      where: { status: "created", createdAt: { lt: cutoff } },
+      data: { status: "expired", settledAt: now },
+    });
+    return r.count;
   });
 }

@@ -14,12 +14,15 @@ export const PERMISSION = Object.freeze({
   ACADEMICS_READ: "academics.read",
   ACADEMICS_MANAGE: "academics.manage",
   AUDIT_READ: "audit.read",
+  PORTAL_READ: "portal.read",
+  PORTAL_PAY: "portal.pay",
 });
 
 export const ROLE = Object.freeze({
   ADMIN: "admin",
   ACCOUNTS: "accounts",
   ADMISSIONS: "admissions",
+  PARENT: "parent",
   TEACHER: "teacher",
   VIEWER: "viewer",
 });
@@ -52,4 +55,6 @@ export const ROLE_PERMISSIONS = Object.freeze({
     PERMISSION.FEES_READ,
     PERMISSION.ADMISSIONS_READ,
   ]),
+  // Parents and guardians: only their own children, checked against guardian links.
+  [ROLE.PARENT]: Object.freeze([PERMISSION.SCHOOL_READ, PERMISSION.PORTAL_READ, PERMISSION.PORTAL_PAY]),
 });

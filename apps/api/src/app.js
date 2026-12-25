@@ -14,6 +14,9 @@ import { feesRouter } from "./modules/fees/fees.routes.js";
 import { admissionsRouter } from "./modules/admissions/admissions.routes.js";
 import { paymentsRouter } from "./modules/payments/payments.routes.js";
 import { handleWebhook } from "./modules/payments/payments.service.js";
+import { instalmentsRouter } from "./modules/fees/instalments.routes.js";
+import { portalRouter } from "./modules/portal/portal.routes.js";
+import { groupsRouter } from "./modules/groups/groups.routes.js";
 
 const WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
@@ -37,6 +40,9 @@ export function createApp() {
       }
     },
   );
+
+  // Group dashboards span schools, so they run before the school-scoped router and need no school.
+  app.use("/api/v1/groups", sessionMiddleware, groupsRouter);
 
   app.use(express.json({ limit: "100kb" }));
 
@@ -62,9 +68,11 @@ export function createApp() {
   api.use(tenantRouter);
   api.use("/academics", academicsRouter);
   api.use("/students", studentsRouter);
+  api.use("/fees/instalments", instalmentsRouter);
   api.use("/fees", feesRouter);
   api.use("/admissions", admissionsRouter);
   api.use("/payments", paymentsRouter);
+  api.use("/portal", portalRouter);
   app.use("/api/v1", api);
 
   app.use((_req, _res, next) => {
