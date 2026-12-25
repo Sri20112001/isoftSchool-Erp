@@ -26,6 +26,11 @@ iSoftErp Next: multi-tenant school ERP. Backend: Express 5 + Prisma + PostgreSQL
 - Voiding: `POST /api/v1/fees/receipts/:id/void` (admin only). Receipts are never deleted or edited. A void keeps the number and records the reason.
 - Adjustments and waivers: `POST /api/v1/fees/students/:studentId/adjustments` (signed amount, may be negative) and `.../waivers` (positive amount, stored negative). Both need `fees.manage`, a reason of at least three characters, and an existing charge for that fee head. Neither may take a fee head or the total balance below zero.
 - Adjustments and waivers are append-only. A mistake is corrected with another entry, not an edit.
+- Payments need an `Idempotency-Key` header (8 to 80 characters). A repeat with the same key returns the first receipt (status 200, `Idempotent-Replayed: true`). The same key with a different payment is refused.
+- Non-cash payments (bank, UPI, cheque, card) need a reference. A live reference can be used once per school. Voiding frees it.
+- Receipt PDF: `GET /api/v1/fees/receipts/:id/pdf`. It shows the school's name and logo, and a VOID mark on voided receipts.
+- School logo: `PUT /api/v1/school/logo` with `{ contentType, dataBase64 }`, PNG or JPEG only, at most 64 KB, admin only. `GET /api/v1/school/logo` returns it.
+- Import: an `openingBalance` column (with `academicYearCode`) creates a charge under the `OPENING` fee head. The response reconciles the file total with the ledger. An opening balance cannot change once the student has payments or adjustments that year.
 - Money is held as whole paise in JavaScript and `NUMERIC(18,2)` in PostgreSQL.
 
 ## Phase 2 (academics and students)

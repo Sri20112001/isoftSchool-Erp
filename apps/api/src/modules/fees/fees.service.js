@@ -5,6 +5,7 @@ import { AppError } from "../../lib/errors.js";
 import { ERROR_CODE } from "../../constants/platform.js";
 import { notFound, requirePublicId } from "../../lib/public-id.js";
 import { formatMoney, moneyFromDb, parseMoney, parseSignedMoney } from "../../lib/money.js";
+import { requestHash } from "../../lib/idempotency.js";
 
 const money = (decimal) => formatMoney(moneyFromDb(decimal));
 
@@ -328,13 +329,32 @@ export const addWaiver = (tenantId, actorUserId, studentPublicId, input) =>
 
 // ---- Receipts --------------------------------------------------------------
 
-export async function collectPayment(tenantId, actorUserId, input) {
+/**
+ * Records a payment. With an idempotency key, a repeat of the same request returns the
+ * first receipt and records nothing new. The key is stored in the same transaction as the receipt.
+ * Returns { receipt, replayed }.
+ */
+export async function collectPayment(tenantId, actorUserId, input, idempotencyKey) {
+  const hash = requestHash(input);
   return withTenant(tenantId, async (tx) => {
     const student = await tx.student.findUnique({ where: { publicId: requirePublicId(input.studentId, "Student") } });
     if (!student) throw notFound("Student");
     const year = await yearOrThrow(tx, input.academicYearId);
 
     await lockStudent(tx, student.id);
+
+    if (idempotencyKey) {
+      const prior = await tx.idempotencyKey.findUnique({
+        where: { tenantId_key: { tenantId: BigInt(tenantId), key: idempotencyKey } },
+      });
+      if (prior) {
+        if (prior.requestHash !== hash) {
+          throw new AppError(422, ERROR_CODE.UNPROCESSABLE, "This Idempotency-Key was used for a different payment");
+        }
+        return { receipt: prior.response, replayed: true };
+      }
+    }
+
     const outstanding = await outstandingPaise(tx, student.id, year.id);
     const amount = parseMoney(input.amount);
 
@@ -346,24 +366,57 @@ export async function collectPayment(tenantId, actorUserId, input) {
     }
 
     const seq = await nextReceiptSeq(tx, tenantId, year.code);
-    const receipt = await tx.receipt.create({
-      data: {
-        tenantId: BigInt(tenantId),
-        academicYear: year.code,
-        receiptSeq: seq,
-        receiptNo: `RC/${year.code}/${String(seq).padStart(6, "0")}`,
-        amount: formatMoney(amount),
-        studentId: student.id,
-        academicYearId: year.id,
-        mode: input.mode,
-        reference: input.reference ?? null,
-      },
-    });
+    let receipt;
+    try {
+      receipt = await tx.receipt.create({
+        data: {
+          tenantId: BigInt(tenantId),
+          academicYear: year.code,
+          receiptSeq: seq,
+          receiptNo: `RC/${year.code}/${String(seq).padStart(6, "0")}`,
+          amount: formatMoney(amount),
+          studentId: student.id,
+          academicYearId: year.id,
+          mode: input.mode,
+          reference: input.reference ?? null,
+        },
+      });
+    } catch (err) {
+      translateDbError(err, { conflict: "That bank or instrument reference is already recorded" });
+    }
+
+    const presented = presentReceipt(receipt);
+    if (idempotencyKey) {
+      await tx.idempotencyKey.create({
+        data: {
+          tenantId: BigInt(tenantId),
+          key: idempotencyKey,
+          scope: "receipt.create",
+          requestHash: hash,
+          response: presented,
+        },
+      });
+    }
     await writeAudit(tx, {
       tenantId, actorUserId, action: "receipt.create", entity: "receipt", entityId: receipt.id,
       detail: { receiptNo: receipt.receiptNo, amount: formatMoney(amount), mode: input.mode },
     });
-    return presentReceipt(receipt);
+    return { receipt: presented, replayed: false };
+  });
+}
+
+/** Receipt data for the PDF: the receipt, the student, and the school's logo if one is set. */
+export async function getReceiptForPrint(tenantId, receiptPublicId) {
+  return withTenant(tenantId, async (tx) => {
+    const receipt = await tx.receipt.findUnique({ where: { publicId: requirePublicId(receiptPublicId, "Receipt") } });
+    if (!receipt) throw notFound("Receipt");
+    const student = await tx.student.findUnique({ where: { id: receipt.studentId } });
+    const logo = await tx.schoolLogo.findUnique({ where: { tenantId: BigInt(tenantId) } });
+    return {
+      receipt: presentReceipt(receipt),
+      student: { studentCode: student.studentCode, fullName: student.fullName },
+      logo: logo ? { contentType: logo.contentType, data: Buffer.from(logo.data) } : null,
+    };
   });
 }
 

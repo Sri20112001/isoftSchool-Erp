@@ -14,7 +14,7 @@
     "db:migrate:dev": "prisma migrate dev",
     "provision": "node --env-file=../../.env scripts/provision-school.js",
     "test": "node --env-file=../../.env --test --test-concurrency=1 'test/**/*.test.js'",
-    "test:sql": "node --env-file=../../.env test/sql/verify-policies.mjs && node --env-file=../../.env test/sql/verify-academics.mjs && node --env-file=../../.env test/sql/verify-fees.mjs && node --env-file=../../.env test/sql/verify-adjustments.mjs",
+    "test:sql": "node --env-file=../../.env test/sql/verify-policies.mjs && node --env-file=../../.env test/sql/verify-academics.mjs && node --env-file=../../.env test/sql/verify-fees.mjs && node --env-file=../../.env test/sql/verify-adjustments.mjs && node --env-file=../../.env test/sql/verify-fee-exit.mjs",
     "test:unit": "node --test test/unit/*.test.js test/permissions.test.js"
   },
   "dependencies": {
@@ -25,6 +25,7 @@
     "express-rate-limit": "8.7.6",
     "express-session": "1.19.0",
     "helmet": "^8.0.0",
+    "pdfkit": "0.21.0",
     "pg": "8.23.1",
     "zod": "^4.0.0"
   },

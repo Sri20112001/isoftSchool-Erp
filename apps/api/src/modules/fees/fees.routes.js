@@ -13,6 +13,8 @@ import {
   yearQuery,
 } from "./fees.schemas.js";
 import * as svc from "./fees.service.js";
+import { requireIdempotencyKey } from "../../lib/idempotency.js";
+import { renderReceiptPdf } from "./receipt-pdf.js";
 
 export const feesRouter = Router();
 
@@ -51,8 +53,19 @@ feesRouter.get("/students/:studentId", read, async (req, res) => {
 });
 
 feesRouter.post("/receipts", collect, async (req, res) => {
+  const key = requireIdempotencyKey(req);
   const input = parseOrThrow(collectInput, req.body);
-  res.status(201).json(await svc.collectPayment(req.tenant.id, actor(req), input));
+  const { receipt, replayed } = await svc.collectPayment(req.tenant.id, actor(req), input, key);
+  res.setHeader("Idempotent-Replayed", replayed ? "true" : "false");
+  res.status(replayed ? 200 : 201).json(receipt);
+});
+
+feesRouter.get("/receipts/:id/pdf", read, async (req, res) => {
+  const { receipt, student, logo } = await svc.getReceiptForPrint(req.tenant.id, req.params.id);
+  const pdf = await renderReceiptPdf({ school: { name: req.tenant.name }, receipt, student, logo });
+  res.setHeader("Content-Type", "application/pdf");
+  res.setHeader("Content-Disposition", `inline; filename="${receipt.receiptNo.replace(/\//g, "-")}.pdf"`);
+  res.send(pdf);
 });
 
 feesRouter.post("/receipts/:id/void", manage, async (req, res) => {

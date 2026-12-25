@@ -1,4 +1,4 @@
-// iSoftErp Next: schema through Phase 3b (fee adjustments and waivers).
+// iSoftErp Next: schema through Phase 3 exit criteria (idempotency, logo, bank references).
 // Tenant-owned tables carry tenant_id and are protected by RLS (migrations 0002, 0003).
 // Global tables (users, organisations, tenants) have no RLS; they are read through
 // resolver functions or by the owner role.
@@ -44,6 +44,8 @@ model Tenant {
   memberships  Membership[]
   entitlements Entitlement[]
   auditLogs    AuditLog[]
+  idempotencyKeys IdempotencyKey[]
+  schoolLogo   SchoolLogo?
   academicYears AcademicYear[]
   classes      SchoolClass[]
   sections     Section[]
@@ -314,6 +316,31 @@ model FeeAdjustment {
 
   @@index([tenantId, studentId, academicYearId])
   @@map("fee_adjustments")
+}
+
+model IdempotencyKey {
+  tenantId    BigInt   @map("tenant_id")
+  key         String   @db.VarChar(80)
+  scope       String   @db.VarChar(40)
+  requestHash String   @map("request_hash") @db.Char(64)
+  response    Json     @db.JsonB
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@id([tenantId, key])
+  @@map("idempotency_keys")
+}
+
+model SchoolLogo {
+  tenantId    BigInt   @id @map("tenant_id")
+  contentType String   @map("content_type") @db.VarChar(20)
+  data        Bytes
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@map("school_logos")
 }
 
 model FeeCharge {

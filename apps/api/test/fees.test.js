@@ -2,6 +2,7 @@
 // Not run in the sandbox: Prisma engines cannot be downloaded there.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { createApp } from "../src/app.js";
 import { admin, seedTwoSchools, seedUser, teardownFixtures, closeDb } from "./helpers/db.js";
 import { ROLE } from "../src/constants/permissions.js";
@@ -20,6 +21,8 @@ const host = (code) => `${code}.${env.PLATFORM_BASE_DOMAIN}`;
 async function call(method, path, { code = "schoola", as, body } = {}) {
   const headers = { host: host(code) };
   if (as) headers.cookie = cookies[as];
+  // Payments need an Idempotency-Key (Phase 3). Each test call gets its own key.
+  if (method === "POST" && path === "/fees/receipts") headers["idempotency-key"] = `test-${randomUUID()}`;
   if (body !== undefined) headers["content-type"] = "application/json";
   const res = await fetch(`${base}/api/v1${path}`, {
     method,
