@@ -1,4 +1,4 @@
-// iSoftErp Next: schema through Phase 1.
+// iSoftErp Next: schema through Phase 2.
 // Tenant-owned tables carry tenant_id and are protected by RLS (migrations 0002, 0003).
 // Global tables (users, organisations, tenants) have no RLS; they are read through
 // resolver functions or by the owner role.
@@ -44,6 +44,11 @@ model Tenant {
   memberships  Membership[]
   entitlements Entitlement[]
   auditLogs    AuditLog[]
+  academicYears AcademicYear[]
+  classes      SchoolClass[]
+  sections     Section[]
+  subjects     Subject[]
+  enrollments  Enrollment[]
 
   @@map("tenants")
 }
@@ -106,17 +111,110 @@ model AuditLog {
 }
 
 model Student {
-  id          BigInt   @id @default(autoincrement())
-  publicId    String   @unique @default(uuid()) @db.Uuid @map("public_id")
-  tenantId    BigInt   @map("tenant_id")
-  studentCode String   @map("student_code") @db.VarChar(40)
-  fullName    String   @map("full_name") @db.VarChar(200)
-  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  id            BigInt    @id @default(autoincrement())
+  publicId      String    @unique @default(uuid()) @db.Uuid @map("public_id")
+  tenantId      BigInt    @map("tenant_id")
+  studentCode   String    @map("student_code") @db.VarChar(40)
+  fullName      String    @map("full_name") @db.VarChar(200)
+  dateOfBirth   DateTime? @map("date_of_birth") @db.Date
+  guardianName  String?   @map("guardian_name") @db.VarChar(200)
+  guardianPhone String?   @map("guardian_phone") @db.VarChar(20)
+  status        String    @default("active") @db.VarChar(20)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant      Tenant       @relation(fields: [tenantId], references: [id])
+  enrollments Enrollment[]
+
+  @@unique([tenantId, studentCode])
+  @@unique([tenantId, id])
+  @@map("students")
+}
+
+model AcademicYear {
+  id        BigInt   @id @default(autoincrement())
+  publicId  String   @unique @default(uuid()) @db.Uuid @map("public_id")
+  tenantId  BigInt   @map("tenant_id")
+  code      String   @db.VarChar(9)
+  startsOn  DateTime @map("starts_on") @db.Date
+  endsOn    DateTime @map("ends_on") @db.Date
+  isCurrent Boolean  @default(false) @map("is_current")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant      Tenant       @relation(fields: [tenantId], references: [id])
+  enrollments Enrollment[]
+
+  @@unique([tenantId, code])
+  @@unique([tenantId, id])
+  @@map("academic_years")
+}
+
+model SchoolClass {
+  id        BigInt   @id @default(autoincrement())
+  publicId  String   @unique @default(uuid()) @db.Uuid @map("public_id")
+  tenantId  BigInt   @map("tenant_id")
+  name      String   @db.VarChar(60)
+  ordinal   Int
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant   Tenant    @relation(fields: [tenantId], references: [id])
+  sections Section[]
+
+  @@unique([tenantId, name])
+  @@unique([tenantId, id])
+  @@map("classes")
+}
+
+model Section {
+  id        BigInt   @id @default(autoincrement())
+  publicId  String   @unique @default(uuid()) @db.Uuid @map("public_id")
+  tenantId  BigInt   @map("tenant_id")
+  classId   BigInt   @map("class_id")
+  name      String   @db.VarChar(20)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant      Tenant       @relation(fields: [tenantId], references: [id])
+  schoolClass SchoolClass  @relation(fields: [tenantId, classId], references: [tenantId, id])
+  enrollments Enrollment[]
+
+  @@unique([tenantId, classId, name])
+  @@unique([tenantId, id])
+  @@map("sections")
+}
+
+model Subject {
+  id        BigInt   @id @default(autoincrement())
+  publicId  String   @unique @default(uuid()) @db.Uuid @map("public_id")
+  tenantId  BigInt   @map("tenant_id")
+  code      String   @db.VarChar(20)
+  name      String   @db.VarChar(120)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
   tenant Tenant @relation(fields: [tenantId], references: [id])
 
-  @@unique([tenantId, studentCode])
-  @@map("students")
+  @@unique([tenantId, code])
+  @@unique([tenantId, id])
+  @@map("subjects")
+}
+
+model Enrollment {
+  id             BigInt   @id @default(autoincrement())
+  publicId       String   @unique @default(uuid()) @db.Uuid @map("public_id")
+  tenantId       BigInt   @map("tenant_id")
+  academicYearId BigInt   @map("academic_year_id")
+  studentId      BigInt   @map("student_id")
+  sectionId      BigInt   @map("section_id")
+  rollNo         Int?     @map("roll_no")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant       Tenant       @relation(fields: [tenantId], references: [id])
+  academicYear AcademicYear @relation(fields: [tenantId, academicYearId], references: [tenantId, id])
+  student      Student      @relation(fields: [tenantId, studentId], references: [tenantId, id])
+  section      Section      @relation(fields: [tenantId, sectionId], references: [tenantId, id])
+
+  @@unique([tenantId, academicYearId, studentId])
+  @@unique([tenantId, academicYearId, sectionId, rollNo])
+  @@map("enrollments")
 }
 
 model Receipt {
