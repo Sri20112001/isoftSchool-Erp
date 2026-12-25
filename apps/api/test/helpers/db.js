@@ -42,11 +42,25 @@ export async function teardownFixtures() {
     throw new Error("refusing to truncate: DATABASE_ADMIN_URL does not look like a test database");
   }
   await admin.$executeRawUnsafe(
-    'TRUNCATE receipts, receipt_counters, students, tenants RESTART IDENTITY CASCADE',
+    'TRUNCATE audit_log, entitlements, memberships, users, organisations, receipts, receipt_counters, students, tenants RESTART IDENTITY CASCADE',
   );
 }
 
 export async function closeDb() {
   await admin.$disconnect();
   await runtime.$disconnect();
+}
+
+/** Creates a global user and memberships. Admin client: users are not tenant-scoped. */
+export async function seedUser(email, memberships = []) {
+  const user = await admin.user.create({ data: { email, fullName: email } });
+  for (const m of memberships) {
+    await admin.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT set_config('app.tenant_id', ${String(m.tenantId)}, true)`;
+      await tx.membership.create({
+        data: { tenantId: m.tenantId, userId: user.id, roleCode: m.role },
+      });
+    });
+  }
+  return user;
 }
