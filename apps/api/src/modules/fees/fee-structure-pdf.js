@@ -1,4 +1,5 @@
 import PDFDocument from "pdfkit";
+import { schoolDetailLines } from "../school/school-details.js";
 
 const DATE = new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
 
@@ -35,19 +36,21 @@ export function renderFeeStructurePdf({ school, academicYear, className, lines, 
     }
     doc.fillColor(INK).font("Helvetica-Bold").fontSize(20).text(school.name, textX, 44, { width: right - textX });
     doc.font("Helvetica").fontSize(11).fillColor(ACCENT).text("FEE STRUCTURE", textX, doc.y + 4, { characterSpacing: 1.5 });
+    doc.font("Helvetica").fontSize(8.5).fillColor(MUTED);
+    for (const line of schoolDetailLines(school)) doc.text(line, textX, doc.y + 2, { width: right - textX });
+    const factsY = Math.max(135, doc.y + 18);
 
     // Class and year, as two labelled facts
-    const factsY = 135;
     const fact = (x, label, value) => {
       doc.font("Helvetica").fontSize(8).fillColor(MUTED).text(label.toUpperCase(), x, factsY, { characterSpacing: 0.8 });
       doc.font("Helvetica-Bold").fontSize(12).fillColor(INK).text(value, x, factsY + 12);
     };
     fact(left, "Class", className);
     fact(left + 220, "Academic year", academicYear);
-    doc.moveTo(left, 175).lineTo(right, 175).strokeColor(ACCENT).lineWidth(1.5).stroke();
+    doc.moveTo(left, factsY + 40).lineTo(right, factsY + 40).strokeColor(ACCENT).lineWidth(1.5).stroke();
 
     // Table: code | fee head | amount
-    const tableTop = 190;
+    const tableTop = factsY + 55;
     const cols = { code: left + 10, name: left + 85, amount: right - 150, amountWidth: 140 };
     const headerHeight = 26;
     const rowHeight = 30;

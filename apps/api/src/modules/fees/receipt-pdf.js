@@ -1,4 +1,5 @@
 import PDFDocument from "pdfkit";
+import { schoolDetailLines } from "../school/school-details.js";
 
 const DATE = new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
 
@@ -23,6 +24,8 @@ export function renderReceiptPdf({ school, receipt, student, logo }) {
     }
     doc.fontSize(16).text(school.name, logo ? 115 : 40, 45, { width: 300 });
     doc.fontSize(10).fillColor("#555").text("Fee receipt", logo ? 115 : 40, doc.y + 2);
+    doc.fontSize(8).fillColor("#555");
+    for (const line of schoolDetailLines(school)) doc.text(line, logo ? 115 : 40, doc.y + 1, { width: 300 });
     doc.moveDown(2).fillColor("#000");
 
     // Fixed columns: label at 40, value at 170, so long numbers do not wrap into the label.
