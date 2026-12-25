@@ -109,3 +109,10 @@ Tests: `npm run test:unit` covers the instalment, retry, time-zone and template 
 - A school day runs from midnight India time (+05:30). The total counts receipts created that day that are still live, grouped by mode.
 - Voided receipts from that day are reported separately, so reversals are visible without reducing the total.
 - Totals only: no student names or receipt numbers.
+
+## Fee reminders
+
+- `POST /api/v1/fees/reminders` with `{ "academicYearId": "...", "dryRun": true }` (needs `fees.manage`). `dryRun` defaults to true: the response shows which students would get a reminder, and nothing is queued.
+- Send for real with `"dryRun": false`. Each student with an overdue instalment gets one message per school day, to each linked parent by email and to the guardian phone.
+- A student with no contact details is counted as skipped, and the report says why each student was skipped.
+- Messages are sent by the worker, so they go out only once real senders are configured.

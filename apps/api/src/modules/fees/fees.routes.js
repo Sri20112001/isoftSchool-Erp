@@ -19,6 +19,7 @@ import { renderReceiptPdf } from "./receipt-pdf.js";
 import { z } from "zod";
 import { renderFeeStructurePdf } from "./fee-structure-pdf.js";
 import { dailyCollections } from "./collections.service.js";
+import { sendFeeReminders } from "./reminders.service.js";
 import { todayIn } from "../../lib/school-time.js";
 import { isRealDate } from "../../lib/validate.js";
 import { DEFAULT_TIME_ZONE } from "../../constants/school.js";
@@ -106,5 +107,11 @@ const dailyQuery = z.object({
 feesRouter.get("/collections/daily", read, async (req, res) => {
   const q = parseOrThrow(dailyQuery, req.query);
   res.json(await dailyCollections(req.tenant.id, q.date ?? todayIn(DEFAULT_TIME_ZONE)));
+});
+
+const reminderInput = z.object({ academicYearId: z.uuid(), dryRun: z.boolean().default(true) }).strict();
+feesRouter.post("/reminders", manage, async (req, res) => {
+  const input = parseOrThrow(reminderInput, req.body);
+  res.json(await sendFeeReminders(req.tenant.id, req.session.userId, input));
 });
 

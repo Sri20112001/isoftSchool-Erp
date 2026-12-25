@@ -6,4 +6,4 @@ export const BATCH_SIZE = 50;
 // Minutes to wait before attempt n+1, indexed by n-1. The last value repeats.
 export const BACKOFF_MINUTES = [1, 5, 15, 60, 240];
 export const CHANNELS = Object.freeze(["email", "whatsapp"]);
-export const TEMPLATES = Object.freeze(["receipt.created"]);
+export const TEMPLATES = Object.freeze(["receipt.created", "fees.reminder"]);
