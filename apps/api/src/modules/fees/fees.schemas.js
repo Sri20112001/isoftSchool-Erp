@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { parseMoney } from "../../lib/money.js";
+import { parseMoney, parseSignedMoney } from "../../lib/money.js";
 
 export const PAYMENT_MODES = Object.freeze(["cash", "bank", "upi", "cheque", "card"]);
 
@@ -46,3 +46,29 @@ export const collectInput = z
   .strict();
 
 export const voidInput = z.object({ reason: z.string().trim().min(3).max(200) }).strict();
+
+const reason = z.string().trim().min(3, "Give a reason of at least 3 characters").max(200);
+
+// An adjustment may be positive (more owed) or negative (less owed); zero changes nothing.
+export const adjustmentInput = z
+  .object({
+    academicYearId: z.uuid(),
+    feeHeadId: z.uuid(),
+    amount: z
+      .string()
+      .trim()
+      .refine((v) => parseSignedMoney(v) !== null, "Enter an amount like 500, -500 or 250.50")
+      .refine((v) => parseSignedMoney(v) !== 0n, "Amount cannot be zero"),
+    reason,
+  })
+  .strict();
+
+// A waiver forgives an amount, so it is entered as a positive number and stored as negative.
+export const waiverInput = z
+  .object({
+    academicYearId: z.uuid(),
+    feeHeadId: z.uuid(),
+    amount: positiveMoney,
+    reason,
+  })
+  .strict();

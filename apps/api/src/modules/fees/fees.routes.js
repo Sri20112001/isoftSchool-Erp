@@ -3,11 +3,13 @@ import { requirePermission } from "../../middleware/policy.js";
 import { PERMISSION } from "../../constants/permissions.js";
 import { parseOrThrow } from "../../lib/validate.js";
 import {
+  adjustmentInput,
   collectInput,
   feeHeadInput,
   generateInput,
   planInput,
   voidInput,
+  waiverInput,
   yearQuery,
 } from "./fees.schemas.js";
 import * as svc from "./fees.service.js";
@@ -56,4 +58,14 @@ feesRouter.post("/receipts", collect, async (req, res) => {
 feesRouter.post("/receipts/:id/void", manage, async (req, res) => {
   const input = parseOrThrow(voidInput, req.body);
   res.json(await svc.voidReceipt(req.tenant.id, actor(req), req.params.id, input.reason));
+});
+
+feesRouter.post("/students/:studentId/adjustments", manage, async (req, res) => {
+  const input = parseOrThrow(adjustmentInput, req.body);
+  res.status(201).json(await svc.addAdjustment(req.tenant.id, actor(req), req.params.studentId, input));
+});
+
+feesRouter.post("/students/:studentId/waivers", manage, async (req, res) => {
+  const input = parseOrThrow(waiverInput, req.body);
+  res.status(201).json(await svc.addWaiver(req.tenant.id, actor(req), req.params.studentId, input));
 });

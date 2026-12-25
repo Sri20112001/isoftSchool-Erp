@@ -24,6 +24,8 @@ iSoftErp Next: multi-tenant school ERP. Backend: Express 5 + Prisma + PostgreSQL
 - `POST /api/v1/fees/charges/generate` creates charges for active enrolled students. Running it twice creates nothing new. A plan change does not alter charges already generated.
 - Collecting: `POST /api/v1/fees/receipts` locks the student row, refuses more than the outstanding balance, and issues the next gap-free receipt number (`RC/<year>/<six digits>`).
 - Voiding: `POST /api/v1/fees/receipts/:id/void` (admin only). Receipts are never deleted or edited. A void keeps the number and records the reason.
+- Adjustments and waivers: `POST /api/v1/fees/students/:studentId/adjustments` (signed amount, may be negative) and `.../waivers` (positive amount, stored negative). Both need `fees.manage`, a reason of at least three characters, and an existing charge for that fee head. Neither may take a fee head or the total balance below zero.
+- Adjustments and waivers are append-only. A mistake is corrected with another entry, not an edit.
 - Money is held as whole paise in JavaScript and `NUMERIC(18,2)` in PostgreSQL.
 
 ## Phase 2 (academics and students)
