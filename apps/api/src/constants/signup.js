@@ -1,7 +1,7 @@
-// Self-service signup. TRIAL_DAYS is a placeholder until the trial length is confirmed.
+// Self-service signup. Trial length confirmed as 14 days.
 export const TRIAL_DAYS = 14;
 export const VERIFY_TOKEN_HOURS = 48;
-// After the trial ends, a school can still read its data for this many days before everything locks.
+// After the trial ends, a school can still read its data for this many days. Reads stop after this grace period.
 export const READ_GRACE_DAYS = 30;
 export const SIGNUP_WINDOW_MS = 60 * 60 * 1000;
 export const SIGNUP_MAX = 5;

@@ -122,8 +122,8 @@ Tests: `npm run test:unit` covers the instalment, retry, time-zone and template 
 - `POST /api/v1/platform/signup` creates a school in `pending_verification` status with its first admin. The school is unreachable until the admin verifies the email.
 - `POST /api/v1/platform/signup/verify` consumes a one-time token (48 hours, only its hash is stored), verifies the account, activates the school and starts the trial.
 - Sign-in refuses accounts whose email is not verified. Accounts created before migration 0013 were backfilled as verified.
-- Trial access: writes are refused after the trial ends (402 `TRIAL_EXPIRED`), and everything is refused after a 30-day read-only grace. Schools with no trial end (hand-provisioned) have no limit. Sign-in routes are always allowed.
-- Constants in `src/constants/signup.js`. `TRIAL_DAYS = 14` is a placeholder until the trial length is confirmed.
+- Trial access: writes are refused after the trial ends (402 `TRIAL_EXPIRED`), and reads and writes both stop after a 30-day read-only grace (`READ_GRACE_DAYS`). Schools with no trial end (hand-provisioned) have no limit. Sign-in routes are always allowed.
+- Constants in `src/constants/signup.js`. `TRIAL_DAYS = 14` (confirmed).
 - Verification email sending is not configured. In mock mode only (`NOTIFY_MOCK_ENABLED`, refused in production), the signup response includes `devVerifyUrl`.
 - Paid plans and checkout are not built; they wait for pricing.
 - Run `test/sql/verify-school-signup.mjs` (part of `npm run test:sql`).
