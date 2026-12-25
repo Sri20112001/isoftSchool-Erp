@@ -4,7 +4,7 @@ import { AppError } from "../../lib/errors.js";
 import { ERROR_CODE, } from "../../constants/platform.js";
 import { ROLE } from "../../constants/permissions.js";
 import { notFound, requirePublicId } from "../../lib/public-id.js";
-import { yearOrThrow } from "../fees/fees.service.js";
+import { yearOrThrow, feeStructureFor } from "../fees/fees.service.js";
 import { duesFor } from "../fees/instalments.service.js";
 import { createPaymentOrder } from "../payments/payments.service.js";
 
@@ -98,3 +98,22 @@ export async function linkGuardian(tenantId, actorUserId, input) {
     return { studentId: student.publicId, email: user.email, linked: !existing };
   });
 }
+
+/** The fee structure for the class a linked student is enrolled in for the year. */
+export async function feeStructureForChild(tenantId, userId, studentPublicId, yearPublicId) {
+  return withTenant(tenantId, async (tx) => {
+    const student = await linkedStudent(tx, userId, studentPublicId);
+    const year = yearPublicId
+      ? await yearOrThrow(tx, yearPublicId)
+      : await tx.academicYear.findFirst({ where: { isCurrent: true } });
+    if (!year) throw notFound("Academic year");
+    const enrollment = await tx.enrollment.findFirst({ where: { studentId: student.id, academicYearId: year.id } });
+    if (!enrollment) throw notFound("Enrollment");
+    const section = await tx.section.findUnique({ where: { id: enrollment.sectionId } });
+    const schoolClass = await tx.schoolClass.findUnique({ where: { id: section.classId } });
+    const structure = await feeStructureFor(tx, year, schoolClass);
+    const logo = await tx.schoolLogo.findUnique({ where: { tenantId: BigInt(tenantId) } });
+    return { structure, logo: logo ? { contentType: logo.contentType, data: Buffer.from(logo.data) } : null };
+  });
+}
+

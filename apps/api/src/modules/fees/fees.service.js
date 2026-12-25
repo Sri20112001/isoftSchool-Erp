@@ -473,3 +473,40 @@ export async function paidPaise(tx, studentId, academicYearId) {
   const r = await tx.receipt.aggregate({ where: { studentId, academicYearId, voidedAt: null }, _sum: { amount: true } });
   return moneyFromDb(r._sum.amount ?? 0);
 }
+
+/**
+ * The fee structure for one class in one year: each fee head with its amount, and the total.
+ * Amounts come from the fee plans. Returns plain strings so the caller can print them directly.
+ */
+export async function feeStructureFor(tx, academicYear, schoolClass) {
+  const plans = await tx.feePlan.findMany({
+    where: { academicYearId: academicYear.id, classId: schoolClass.id },
+    include: { feeHead: true },
+    orderBy: { feeHead: { code: "asc" } },
+  });
+  const lines = plans.map((p) => ({
+    code: p.feeHead.code,
+    name: p.feeHead.name,
+    paise: moneyFromDb(p.amount),
+  }));
+  const totalPaise = lines.reduce((sum, l) => sum + l.paise, 0n);
+  return {
+    academicYear: academicYear.code,
+    className: schoolClass.name,
+    lines: lines.map((l) => ({ code: l.code, name: l.name, amount: formatMoney(l.paise) })),
+    total: formatMoney(totalPaise),
+  };
+}
+
+/** Fee structure and the school logo, for printing. */
+export async function feeStructureForPrint(tenantId, academicYearPublicId, classPublicId) {
+  return withTenant(tenantId, async (tx) => {
+    const year = await yearOrThrow(tx, academicYearPublicId);
+    const schoolClass = await tx.schoolClass.findUnique({ where: { publicId: requirePublicId(classPublicId, "Class") } });
+    if (!schoolClass) throw notFound("Class");
+    const structure = await feeStructureFor(tx, year, schoolClass);
+    const logo = await tx.schoolLogo.findUnique({ where: { tenantId: BigInt(tenantId) } });
+    return { structure, logo: logo ? { contentType: logo.contentType, data: Buffer.from(logo.data) } : null };
+  });
+}
+

@@ -6,6 +6,7 @@ import { parseOrThrow } from "../../lib/validate.js";
 import { requireIdempotencyKey } from "../../lib/idempotency.js";
 import { getReceiptForPrint } from "../fees/fees.service.js";
 import { renderReceiptPdf } from "../fees/receipt-pdf.js";
+import { renderFeeStructurePdf } from "../fees/fee-structure-pdf.js";
 import * as svc from "./portal.service.js";
 
 export const portalRouter = Router();
@@ -44,6 +45,15 @@ portalRouter.get("/receipts/:id/pdf", read, async (req, res) => {
   const pdf = await renderReceiptPdf({ school: { name: req.tenant.name }, receipt, student, logo });
   res.setHeader("Content-Type", "application/pdf");
   res.setHeader("Content-Disposition", `inline; filename="${receipt.receiptNo.replace(/\//g, "-")}.pdf"`);
+  res.send(pdf);
+});
+
+portalRouter.get("/students/:id/fee-structure/pdf", read, async (req, res) => {
+  const query = parseOrThrow(duesQuery, req.query);
+  const { structure, logo } = await svc.feeStructureForChild(req.tenant.id, userId(req), req.params.id, query.academicYearId);
+  const pdf = await renderFeeStructurePdf({ school: { name: req.tenant.name }, ...structure, logo });
+  res.setHeader("Content-Type", "application/pdf");
+  res.setHeader("Content-Disposition", `inline; filename="fee-structure-${structure.className.replace(/\s+/g, "-")}-${structure.academicYear}.pdf"`);
   res.send(pdf);
 });
 
