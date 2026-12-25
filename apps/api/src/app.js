@@ -18,6 +18,8 @@ import { instalmentsRouter } from "./modules/fees/instalments.routes.js";
 import { portalRouter } from "./modules/portal/portal.routes.js";
 import { publicAdmissionsRouter } from "./modules/admissions/public-admissions.routes.js";
 import { groupsRouter } from "./modules/groups/groups.routes.js";
+import { signupRouter } from "./modules/signup/signup.routes.js";
+import { requireActiveAccess } from "./middleware/access.js";
 
 const WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
@@ -52,6 +54,9 @@ export function createApp() {
     res.json({ status: "ok" });
   });
 
+  // Platform routes: signup and email verification. No school exists yet, so no host lookup.
+  app.use("/api/v1/platform", signupRouter);
+
   // Everything below needs a resolved, active school.
   const api = express.Router();
   api.use(sessionMiddleware);
@@ -65,6 +70,7 @@ export function createApp() {
     }
     next();
   });
+  api.use(requireActiveAccess);
   api.use("/auth", authRouter);
   api.use(tenantRouter);
   api.use("/academics", academicsRouter);

@@ -21,7 +21,12 @@ export function resolveTenant({ baseDomain }) {
     const rows = await prisma.$queryRaw`SELECT * FROM resolve_tenant_by_code(${code})`;
     if (rows.length !== 1 || rows[0].status !== TENANT_STATUS.ACTIVE) throw notFound();
 
-    req.tenant = { id: rows[0].id, code: rows[0].code, name: rows[0].name };
+    req.tenant = {
+      id: rows[0].id,
+      code: rows[0].code,
+      name: rows[0].name,
+      trialEndsAt: rows[0].trial_ends_at,
+    };
     next();
   };
 }

@@ -10,12 +10,12 @@ import { verifyPassword, DUMMY_HASH } from "../../auth/password.js";
 export async function authenticateForSchool(email, password, tenantId) {
   const user = await prisma.user.findUnique({
     where: { email: String(email).trim().toLowerCase() },
-    select: { id: true, passwordHash: true, status: true },
+    select: { id: true, passwordHash: true, status: true, emailVerifiedAt: true },
   });
 
   const hash = user?.passwordHash ?? DUMMY_HASH;
   const passwordOk = await verifyPassword(password, hash);
-  if (!user || !user.passwordHash || user.status !== "active" || !passwordOk) {
+  if (!user || !user.passwordHash || user.status !== "active" || !user.emailVerifiedAt || !passwordOk) {
     return null;
   }
 

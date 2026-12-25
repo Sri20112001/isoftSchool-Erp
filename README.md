@@ -116,3 +116,14 @@ Tests: `npm run test:unit` covers the instalment, retry, time-zone and template 
 - Send for real with `"dryRun": false`. Each student with an overdue instalment gets one message per school day, to each linked parent by email and to the guardian phone.
 - A student with no contact details is counted as skipped, and the report says why each student was skipped.
 - Messages are sent by the worker, so they go out only once real senders are configured.
+
+## School signup and trial (Phase 14)
+
+- `POST /api/v1/platform/signup` creates a school in `pending_verification` status with its first admin. The school is unreachable until the admin verifies the email.
+- `POST /api/v1/platform/signup/verify` consumes a one-time token (48 hours, only its hash is stored), verifies the account, activates the school and starts the trial.
+- Sign-in refuses accounts whose email is not verified. Accounts created before migration 0013 were backfilled as verified.
+- Trial access: writes are refused after the trial ends (402 `TRIAL_EXPIRED`), and everything is refused after a 30-day read-only grace. Schools with no trial end (hand-provisioned) have no limit. Sign-in routes are always allowed.
+- Constants in `src/constants/signup.js`. `TRIAL_DAYS = 14` is a placeholder until the trial length is confirmed.
+- Verification email sending is not configured. In mock mode only (`NOTIFY_MOCK_ENABLED`, refused in production), the signup response includes `devVerifyUrl`.
+- Paid plans and checkout are not built; they wait for pricing.
+- Run `test/sql/verify-school-signup.mjs` (part of `npm run test:sql`).

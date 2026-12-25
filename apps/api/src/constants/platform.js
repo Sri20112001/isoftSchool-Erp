@@ -1,4 +1,8 @@
-export const TENANT_STATUS = Object.freeze({ ACTIVE: "active", SUSPENDED: "suspended" });
+export const TENANT_STATUS = Object.freeze({
+  PENDING_VERIFICATION: "pending_verification",
+  ACTIVE: "active",
+  SUSPENDED: "suspended",
+});
 
 export const ERROR_CODE = Object.freeze({
   BAD_REQUEST: "BAD_REQUEST",
@@ -11,5 +15,6 @@ export const ERROR_CODE = Object.freeze({
   CONFLICT: "CONFLICT",
   UNPROCESSABLE: "UNPROCESSABLE",
   TENANT_NOT_FOUND: "TENANT_NOT_FOUND",
+  TRIAL_EXPIRED: "TRIAL_EXPIRED",
   INTERNAL: "INTERNAL",
 });

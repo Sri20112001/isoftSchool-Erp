@@ -34,6 +34,7 @@ model Tenant {
   name           String    @db.VarChar(200)
   status         String    @default("active") @db.VarChar(20)
   logoKey        String?   @map("logo_key") @db.VarChar(500)
+  trialEndsAt    DateTime? @map("trial_ends_at") @db.Timestamptz(6)
   organisationId BigInt?   @map("organisation_id")
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
 
@@ -65,6 +66,7 @@ model User {
   email        String   @unique @db.VarChar(254)
   fullName     String   @map("full_name") @db.VarChar(200)
   passwordHash String?  @map("password_hash") @db.VarChar(100)
+  emailVerifiedAt DateTime? @map("email_verified_at") @db.Timestamptz(6)
   status       String   @default("active") @db.VarChar(20)
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
