@@ -1,6 +1,7 @@
 import { PrismaClient } from "@prisma/client";
 import { prisma as runtime } from "../../src/db/prisma.js";
 import { withTenant } from "../../src/db/with-tenant.js";
+import { hashPassword } from "../../src/auth/password.js";
 
 // Owner-role client for fixtures and teardown only. Never used by the app.
 export const admin = new PrismaClient({ datasourceUrl: process.env.DATABASE_ADMIN_URL });
@@ -52,8 +53,9 @@ export async function closeDb() {
 }
 
 /** Creates a global user and memberships. Admin client: users are not tenant-scoped. */
-export async function seedUser(email, memberships = []) {
-  const user = await admin.user.create({ data: { email, fullName: email } });
+export async function seedUser(email, memberships = [], password = null) {
+  const passwordHash = password ? await hashPassword(password) : null;
+  const user = await admin.user.create({ data: { email, fullName: email, passwordHash } });
   for (const m of memberships) {
     await admin.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT set_config('app.tenant_id', ${String(m.tenantId)}, true)`;

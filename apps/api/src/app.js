@@ -4,7 +4,12 @@ import { env } from "./config/env.js";
 import { AppError } from "./lib/errors.js";
 import { ERROR_CODE } from "./constants/platform.js";
 import { resolveTenant } from "./middleware/tenant.js";
+import { sessionMiddleware } from "./middleware/session.js";
+import { loadMembership } from "./middleware/membership.js";
+import { authRouter } from "./modules/auth/auth.routes.js";
 import { tenantRouter } from "./modules/tenant/tenant.routes.js";
+
+const WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 export function createApp() {
   const app = express();
@@ -21,7 +26,18 @@ export function createApp() {
 
   // Everything below needs a resolved, active school.
   const api = express.Router();
+  api.use(sessionMiddleware);
   api.use(resolveTenant({ baseDomain: env.PLATFORM_BASE_DOMAIN }));
+  api.use(loadMembership);
+  // Basic CSRF guard: state-changing requests must be JSON. A cross-site form cannot send
+  // application/json without a CORS preflight, which this API does not allow.
+  api.use((req, _res, next) => {
+    if (WRITE_METHODS.has(req.method) && !req.is("application/json")) {
+      return next(new AppError(415, ERROR_CODE.UNSUPPORTED_MEDIA_TYPE, "Send application/json"));
+    }
+    next();
+  });
+  api.use("/auth", authRouter);
   api.use(tenantRouter);
   app.use("/api/v1", api);
 
@@ -29,8 +45,7 @@ export function createApp() {
     next(new AppError(404, ERROR_CODE.NOT_FOUND, "Not found"));
   });
 
-  // Maps client errors by their own status (malformed JSON, oversized body)
-  // and reports only unexpected errors as 500.
+  // Maps client errors by their own status and reports unexpected errors as 500.
   app.use((err, req, res, _next) => {
     if (err instanceof AppError) {
       res.status(err.status).json({ error: { code: err.code, message: err.message } });

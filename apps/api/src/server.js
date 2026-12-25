@@ -2,6 +2,7 @@ import { env } from "./config/env.js";
 import { createApp } from "./app.js";
 import { prisma } from "./db/prisma.js";
 import { assertTenantRls } from "./db/assert-rls.js";
+import { closeSessionStore } from "./middleware/session.js";
 
 async function main() {
   await prisma.$connect();
@@ -18,6 +19,7 @@ async function main() {
     stopping = true;
     console.log(`${signal} received, shutting down`);
     server.close(async () => {
+      await closeSessionStore();
       await prisma.$disconnect();
       process.exit(0);
     });
