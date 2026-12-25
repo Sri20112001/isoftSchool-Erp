@@ -11,6 +11,9 @@ import { tenantRouter } from "./modules/tenant/tenant.routes.js";
 import { academicsRouter } from "./modules/academics/academics.routes.js";
 import { studentsRouter } from "./modules/students/students.routes.js";
 import { feesRouter } from "./modules/fees/fees.routes.js";
+import { admissionsRouter } from "./modules/admissions/admissions.routes.js";
+import { paymentsRouter } from "./modules/payments/payments.routes.js";
+import { handleWebhook } from "./modules/payments/payments.service.js";
 
 const WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
@@ -20,6 +23,21 @@ export function createApp() {
   app.set("trust proxy", false); // set to the proxy hop count when a reverse proxy is in front
 
   app.use(helmet());
+
+  // Payment webhooks. Mounted before express.json so the raw bytes are kept for the signature check.
+  // No school subdomain: the school is found from the provider's order id.
+  app.post(
+    "/api/v1/webhooks/payments/:provider",
+    express.raw({ type: "*/*", limit: "64kb" }),
+    async (req, res, next) => {
+      try {
+        res.json(await handleWebhook(req.params.provider, req.body, req.get("x-payment-signature")));
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
   app.use(express.json({ limit: "100kb" }));
 
   // Public: no school required.
@@ -45,6 +63,8 @@ export function createApp() {
   api.use("/academics", academicsRouter);
   api.use("/students", studentsRouter);
   api.use("/fees", feesRouter);
+  api.use("/admissions", admissionsRouter);
+  api.use("/payments", paymentsRouter);
   app.use("/api/v1", api);
 
   app.use((_req, _res, next) => {

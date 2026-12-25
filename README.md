@@ -44,3 +44,27 @@ iSoftErp Next: multi-tenant school ERP. Backend: Express 5 + Prisma + PostgreSQL
 Migrations must be run as the owner role (`erp_owner`). Running them as a superuser leaves the new objects owned by the wrong role.
 
 The `apps/api` folder holds the Phase 0 to 2 checklists.
+
+## Phase 4: walk-in admissions and payment webhooks
+
+Online applications are not built yet. Razorpay, Cashfree and PayU adapters are not built either: they need sandbox keys.
+The payment webhook framework runs against a mock provider.
+
+Walk-in admissions (`/api/v1/admissions`, permission `admissions.manage` to write, `admissions.read` to read):
+- `PUT /seats` sets the seats for a class and year. `GET /seats?academicYearId=` shows seats, admitted and seats left.
+- `POST /applications` records a walk-in applicant. `GET /applications` lists them, with optional filters.
+- `POST /applications/:id/admit` creates the student and enrols them in a section of the class. It locks the seat row first, so two admissions cannot take the last seat. A section from another class is refused.
+- `POST /applications/:id/reject` and `/withdraw` close an application that is still applied.
+
+Payments (`/api/v1/payments`):
+- `POST /orders` starts an online payment for a student's outstanding balance. It needs an `Idempotency-Key`. The provider must be enabled.
+- Webhooks: `POST /api/v1/webhooks/payments/:provider`. This route is outside the school subdomain and is mounted before the JSON parser, so the signature is checked over the raw body. The school is found from the provider's order id.
+- A webhook event is stored once per provider and event id, in the same transaction as its effect. A repeat returns `duplicate` and records nothing.
+- An amount that does not match the order, or a payment that cannot be applied, sets the order to `needs_review` for the office. The webhook still returns 200.
+- Online payments are recorded as receipts with mode `online`, using the provider's payment id as the reference.
+
+Mock provider (tests and local work only):
+- Set `PAYMENT_MOCK_ENABLED=true` and `PAYMENT_MOCK_SECRET` (32+ characters). Production refuses to start with it enabled.
+- Signatures are HMAC-SHA256 of the raw body, sent in the `x-payment-signature` header.
+
+Tests: `npm run test:unit` covers the mock provider. `npm run test:sql` includes `verify-admissions-payments.mjs`.

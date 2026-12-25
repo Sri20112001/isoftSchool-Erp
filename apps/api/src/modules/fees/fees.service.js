@@ -23,7 +23,7 @@ const presentReceipt = (r) => ({
   voidReason: r.voidReason,
 });
 
-async function yearOrThrow(tx, publicId) {
+export async function yearOrThrow(tx, publicId) {
   const year = await tx.academicYear.findUnique({
     where: { publicId: requirePublicId(publicId, "Academic year") },
   });
@@ -35,7 +35,7 @@ async function yearOrThrow(tx, publicId) {
  * Locks the student row until the transaction ends. Two payments for one student
  * then run one after the other, so each sees the balance the other left behind.
  */
-async function lockStudent(tx, studentId) {
+export async function lockStudent(tx, studentId) {
   await tx.$queryRaw`SELECT id FROM students WHERE id = ${studentId} FOR UPDATE`;
 }
 
@@ -56,7 +56,7 @@ async function ledgerTotals(tx, studentId, academicYearId) {
   return { charged: c, entries: a, paid: p, outstanding: c + a - p };
 }
 
-async function outstandingPaise(tx, studentId, academicYearId) {
+export async function outstandingPaise(tx, studentId, academicYearId) {
   return (await ledgerTotals(tx, studentId, academicYearId)).outstanding;
 }
 
@@ -330,79 +330,89 @@ export const addWaiver = (tenantId, actorUserId, studentPublicId, input) =>
 // ---- Receipts --------------------------------------------------------------
 
 /**
- * Records a payment. With an idempotency key, a repeat of the same request returns the
- * first receipt and records nothing new. The key is stored in the same transaction as the receipt.
- * Returns { receipt, replayed }.
+ * Records a payment inside the caller's transaction. Used by the counter and by the payment webhook,
+ * so both follow the same rules. Throws AppError before any write when it refuses, so a caller can
+ * handle the refusal and keep its transaction. Returns { receipt, replayed }.
  */
-export async function collectPayment(tenantId, actorUserId, input, idempotencyKey) {
+export async function recordPayment(tx, tenantId, actorUserId, input, idempotencyKey) {
   const hash = requestHash(input);
-  return withTenant(tenantId, async (tx) => {
-    const student = await tx.student.findUnique({ where: { publicId: requirePublicId(input.studentId, "Student") } });
-    if (!student) throw notFound("Student");
-    const year = await yearOrThrow(tx, input.academicYearId);
+  const student = await tx.student.findUnique({ where: { publicId: requirePublicId(input.studentId, "Student") } });
+  if (!student) throw notFound("Student");
+  const year = await yearOrThrow(tx, input.academicYearId);
 
-    await lockStudent(tx, student.id);
+  await lockStudent(tx, student.id);
 
-    if (idempotencyKey) {
-      const prior = await tx.idempotencyKey.findUnique({
-        where: { tenantId_key: { tenantId: BigInt(tenantId), key: idempotencyKey } },
-      });
-      if (prior) {
-        if (prior.requestHash !== hash) {
-          throw new AppError(422, ERROR_CODE.UNPROCESSABLE, "This Idempotency-Key was used for a different payment");
-        }
-        return { receipt: prior.response, replayed: true };
-      }
-    }
-
-    const outstanding = await outstandingPaise(tx, student.id, year.id);
-    const amount = parseMoney(input.amount);
-
-    if (outstanding <= 0n) {
-      throw new AppError(422, ERROR_CODE.UNPROCESSABLE, "Nothing is outstanding for this student and year");
-    }
-    if (amount > outstanding) {
-      throw new AppError(422, ERROR_CODE.UNPROCESSABLE, `Amount is more than the outstanding ${formatMoney(outstanding)}`);
-    }
-
-    const seq = await nextReceiptSeq(tx, tenantId, year.code);
-    let receipt;
-    try {
-      receipt = await tx.receipt.create({
-        data: {
-          tenantId: BigInt(tenantId),
-          academicYear: year.code,
-          receiptSeq: seq,
-          receiptNo: `RC/${year.code}/${String(seq).padStart(6, "0")}`,
-          amount: formatMoney(amount),
-          studentId: student.id,
-          academicYearId: year.id,
-          mode: input.mode,
-          reference: input.reference ?? null,
-        },
-      });
-    } catch (err) {
-      translateDbError(err, { conflict: "That bank or instrument reference is already recorded" });
-    }
-
-    const presented = presentReceipt(receipt);
-    if (idempotencyKey) {
-      await tx.idempotencyKey.create({
-        data: {
-          tenantId: BigInt(tenantId),
-          key: idempotencyKey,
-          scope: "receipt.create",
-          requestHash: hash,
-          response: presented,
-        },
-      });
-    }
-    await writeAudit(tx, {
-      tenantId, actorUserId, action: "receipt.create", entity: "receipt", entityId: receipt.id,
-      detail: { receiptNo: receipt.receiptNo, amount: formatMoney(amount), mode: input.mode },
+  if (idempotencyKey) {
+    const prior = await tx.idempotencyKey.findUnique({
+      where: { tenantId_key: { tenantId: BigInt(tenantId), key: idempotencyKey } },
     });
-    return { receipt: presented, replayed: false };
+    if (prior) {
+      if (prior.requestHash !== hash) {
+        throw new AppError(422, ERROR_CODE.UNPROCESSABLE, "This Idempotency-Key was used for a different payment");
+      }
+      return { receipt: prior.response, replayed: true };
+    }
+  }
+
+  const outstanding = await outstandingPaise(tx, student.id, year.id);
+  const amount = parseMoney(input.amount);
+
+  if (outstanding <= 0n) {
+    throw new AppError(422, ERROR_CODE.UNPROCESSABLE, "Nothing is outstanding for this student and year");
+  }
+  if (amount > outstanding) {
+    throw new AppError(422, ERROR_CODE.UNPROCESSABLE, `Amount is more than the outstanding ${formatMoney(outstanding)}`);
+  }
+  if (input.reference && input.mode !== "cash") {
+    const dup = await tx.receipt.findFirst({ where: { reference: input.reference, voidedAt: null } });
+    if (dup) throw new AppError(409, ERROR_CODE.CONFLICT, "That bank or instrument reference is already recorded");
+  }
+
+  const seq = await nextReceiptSeq(tx, tenantId, year.code);
+  let receipt;
+  try {
+    receipt = await tx.receipt.create({
+      data: {
+        tenantId: BigInt(tenantId),
+        academicYear: year.code,
+        receiptSeq: seq,
+        receiptNo: `RC/${year.code}/${String(seq).padStart(6, "0")}`,
+        amount: formatMoney(amount),
+        studentId: student.id,
+        academicYearId: year.id,
+        mode: input.mode,
+        reference: input.reference ?? null,
+      },
+    });
+  } catch (err) {
+    translateDbError(err, { conflict: "That bank or instrument reference is already recorded" });
+  }
+
+  const presented = presentReceipt(receipt);
+  if (idempotencyKey) {
+    await tx.idempotencyKey.create({
+      data: {
+        tenantId: BigInt(tenantId),
+        key: idempotencyKey,
+        scope: "receipt.create",
+        requestHash: hash,
+        response: presented,
+      },
+    });
+  }
+  await writeAudit(tx, {
+    tenantId, actorUserId, action: "receipt.create", entity: "receipt", entityId: receipt.id,
+    detail: { receiptNo: receipt.receiptNo, amount: formatMoney(amount), mode: input.mode },
   });
+  return { receipt: presented, replayed: false };
+}
+
+/**
+ * Records a payment at the counter. With an idempotency key, a repeat of the same request returns the
+ * first receipt and records nothing new. The key is stored in the same transaction as the receipt.
+ */
+export function collectPayment(tenantId, actorUserId, input, idempotencyKey) {
+  return withTenant(tenantId, (tx) => recordPayment(tx, tenantId, actorUserId, input, idempotencyKey));
 }
 
 /** Receipt data for the PDF: the receipt, the student, and the school's logo if one is set. */

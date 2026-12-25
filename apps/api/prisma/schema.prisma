@@ -372,3 +372,55 @@ model ReceiptCounter {
   @@id([tenantId, academicYear])
   @@map("receipt_counters")
 }
+
+// Phase 4. Scalar fields only: the composite foreign keys live in migration 0009.
+model AdmissionSeat {
+  id             BigInt   @id @default(autoincrement())
+  tenantId       BigInt   @map("tenant_id")
+  academicYearId BigInt   @map("academic_year_id")
+  classId        BigInt   @map("class_id")
+  seats          Int
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([tenantId, academicYearId, classId])
+  @@map("admission_seats")
+}
+
+model AdmissionApplication {
+  id             BigInt    @id @default(autoincrement())
+  publicId       String    @unique @default(uuid()) @db.Uuid @map("public_id")
+  tenantId       BigInt    @map("tenant_id")
+  academicYearId BigInt    @map("academic_year_id")
+  classId        BigInt    @map("class_id")
+  applicantName  String    @map("applicant_name") @db.VarChar(200)
+  dateOfBirth    DateTime? @map("date_of_birth") @db.Date
+  guardianName   String?   @map("guardian_name") @db.VarChar(200)
+  guardianPhone  String?   @map("guardian_phone") @db.VarChar(20)
+  status         String    @default("applied") @db.VarChar(20)
+  studentId      BigInt?   @map("student_id")
+  decisionNote   String?   @map("decision_note") @db.VarChar(200)
+  decidedAt      DateTime? @map("decided_at") @db.Timestamptz(6)
+  decidedBy      BigInt?   @map("decided_by")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("admission_applications")
+}
+
+model PaymentOrder {
+  id             BigInt    @id @default(autoincrement())
+  publicId       String    @unique @default(uuid()) @db.Uuid @map("public_id")
+  tenantId       BigInt    @map("tenant_id")
+  studentId      BigInt    @map("student_id")
+  academicYearId BigInt    @map("academic_year_id")
+  provider       String    @db.VarChar(30)
+  providerOrderId String   @map("provider_order_id") @db.VarChar(120)
+  amount         Decimal   @db.Decimal(18, 2)
+  status         String    @default("created") @db.VarChar(20)
+  receiptId      BigInt?   @map("receipt_id")
+  reviewReason   String?   @map("review_reason") @db.VarChar(200)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  settledAt      DateTime? @map("settled_at") @db.Timestamptz(6)
+
+  @@unique([provider, providerOrderId], map: "payment_orders_provider_order_key")
+  @@map("payment_orders")
+}
