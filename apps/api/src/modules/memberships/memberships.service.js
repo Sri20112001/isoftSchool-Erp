@@ -3,7 +3,7 @@ import { withTenant } from "../../db/with-tenant.js";
 
 /** Schools a user belongs to, for the school switcher. No tenant context needed. */
 export async function listMembershipsForUser(userId) {
-  const rows = await prisma.$queryRaw`SELECT * FROM list_memberships_for_user(${BigInt(userId)})`;
+  const rows = await prisma.$queryRaw`SELECT * FROM platform.list_memberships_for_user(${BigInt(userId)})`;
   return rows.map((r) => ({
     tenantId: String(r.tenant_id),
     code: r.tenant_code,

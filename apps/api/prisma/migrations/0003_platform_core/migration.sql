@@ -75,14 +75,14 @@ BEGIN
     EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', t);
     EXECUTE format(
       'CREATE POLICY tenant_isolation ON %I
-         USING (tenant_id = current_setting(''app.tenant_id'', true)::bigint)
-         WITH CHECK (tenant_id = current_setting(''app.tenant_id'', true)::bigint)', t);
+         USING (tenant_id = NULLIF(current_setting(''app.tenant_id'', true), '''')::bigint)
+         WITH CHECK (tenant_id = NULLIF(current_setting(''app.tenant_id'', true), '''')::bigint)', t);
   END LOOP;
 END $$;
 
 -- Lists a user's active schools without a tenant context, so the switcher can show them.
 -- Returns only school identity and the user's own role there.
-CREATE OR REPLACE FUNCTION list_memberships_for_user(p_user_id bigint)
+CREATE OR REPLACE FUNCTION platform.list_memberships_for_user(p_user_id bigint)
 RETURNS TABLE (tenant_id bigint, tenant_code text, tenant_name text, role_code text)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public
 AS $$
@@ -91,8 +91,12 @@ AS $$
   JOIN tenants t ON t.id = m.tenant_id
   WHERE m.user_id = p_user_id AND m.status = 'active' AND t.status = 'active'
 $$;
-REVOKE ALL ON FUNCTION list_memberships_for_user(bigint) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION list_memberships_for_user(bigint) TO erp_app;
+-- Owned by erp_resolver (BYPASSRLS), so the lookup sees memberships without a tenant context.
+-- Requires prisma/roles.sql to have been run once as a superuser.
+ALTER FUNCTION platform.list_memberships_for_user(bigint) OWNER TO erp_resolver;
+REVOKE ALL ON FUNCTION platform.list_memberships_for_user(bigint) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.list_memberships_for_user(bigint) TO erp_app;
+GRANT SELECT ON memberships, tenants TO erp_resolver;
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON memberships, entitlements, audit_log TO erp_app;
 GRANT SELECT, INSERT, UPDATE ON users, organisations TO erp_app;

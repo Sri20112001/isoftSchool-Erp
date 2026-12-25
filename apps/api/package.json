@@ -13,7 +13,8 @@
     "db:migrate": "prisma migrate deploy",
     "db:migrate:dev": "prisma migrate dev",
     "provision": "node --env-file=../../.env scripts/provision-school.js",
-    "test": "node --env-file=../../.env --test --test-concurrency=1 'test/**/*.test.js'"
+    "test": "node --env-file=../../.env --test --test-concurrency=1 'test/**/*.test.js'",
+    "test:sql": "node --env-file=../../.env test/sql/verify-policies.mjs"
   },
   "dependencies": {
     "@prisma/client": "6.19.3",
@@ -22,6 +23,7 @@
     "zod": "^4.0.0"
   },
   "devDependencies": {
+    "pg": "8.23.1",
     "prisma": "6.19.3"
   }
 }
