@@ -23,3 +23,12 @@ export function moneyFromDb(value) {
   if (paise === null) throw new Error(`unexpected money value from database: ${text}`);
   return text.startsWith("-") ? -paise : paise;
 }
+
+/** Like parseMoney, but a leading minus is allowed (for adjustments). "0" is returned as 0n. */
+export function parseSignedMoney(value) {
+  if (typeof value !== "string") return null;
+  const negative = value.startsWith("-");
+  const paise = parseMoney(negative ? value.slice(1) : value);
+  if (paise === null) return null;
+  return negative ? -paise : paise;
+}

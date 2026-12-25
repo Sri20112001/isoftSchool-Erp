@@ -4,7 +4,7 @@ import { translateDbError } from "../../lib/db-errors.js";
 import { AppError } from "../../lib/errors.js";
 import { ERROR_CODE } from "../../constants/platform.js";
 import { notFound, requirePublicId } from "../../lib/public-id.js";
-import { formatMoney, moneyFromDb, parseMoney } from "../../lib/money.js";
+import { formatMoney, moneyFromDb, parseMoney, parseSignedMoney } from "../../lib/money.js";
 
 const money = (decimal) => formatMoney(moneyFromDb(decimal));
 
@@ -38,17 +38,25 @@ async function lockStudent(tx, studentId) {
   await tx.$queryRaw`SELECT id FROM students WHERE id = ${studentId} FOR UPDATE`;
 }
 
-/** Charges less non-voided receipts for one student and year, in paise. */
-async function outstandingPaise(tx, studentId, academicYearId) {
-  const charged = await tx.feeCharge.aggregate({
-    where: { studentId, academicYearId },
-    _sum: { amount: true },
-  });
+/**
+ * Everything that moves a student's balance for one year, in paise:
+ * charges, adjustments and waivers (signed, so a waiver lowers the balance), and live receipts.
+ */
+async function ledgerTotals(tx, studentId, academicYearId) {
+  const charged = await tx.feeCharge.aggregate({ where: { studentId, academicYearId }, _sum: { amount: true } });
+  const entries = await tx.feeAdjustment.aggregate({ where: { studentId, academicYearId }, _sum: { amount: true } });
   const paid = await tx.receipt.aggregate({
     where: { studentId, academicYearId, voidedAt: null },
     _sum: { amount: true },
   });
-  return moneyFromDb(charged._sum.amount ?? 0) - moneyFromDb(paid._sum.amount ?? 0);
+  const c = moneyFromDb(charged._sum.amount ?? 0);
+  const a = moneyFromDb(entries._sum.amount ?? 0);
+  const p = moneyFromDb(paid._sum.amount ?? 0);
+  return { charged: c, entries: a, paid: p, outstanding: c + a - p };
+}
+
+async function outstandingPaise(tx, studentId, academicYearId) {
+  return (await ledgerTotals(tx, studentId, academicYearId)).outstanding;
 }
 
 /**
@@ -202,29 +210,121 @@ export async function getStudentFees(tenantId, studentPublicId, academicYearPubl
       include: { feeHead: true },
       orderBy: { feeHead: { code: "asc" } },
     });
+    const adjustments = await tx.feeAdjustment.findMany({
+      where: { studentId: student.id, academicYearId: year.id },
+      include: { feeHead: true },
+      orderBy: { createdAt: "asc" },
+    });
     const receipts = await tx.receipt.findMany({
       where: { studentId: student.id, academicYearId: year.id },
       orderBy: { receiptSeq: "asc" },
     });
-
-    const charged = charges.reduce((sum, c) => sum + moneyFromDb(c.amount), 0n);
-    const paid = receipts
-      .filter((r) => !r.voidedAt)
-      .reduce((sum, r) => sum + moneyFromDb(r.amount), 0n);
+    const totals = await ledgerTotals(tx, student.id, year.id);
+    const waived = adjustments
+      .filter((a) => a.kind === "waiver")
+      .reduce((sum, a) => sum + moneyFromDb(a.amount), 0n);
+    const adjusted = adjustments
+      .filter((a) => a.kind === "adjustment")
+      .reduce((sum, a) => sum + moneyFromDb(a.amount), 0n);
 
     return {
       student: { id: student.publicId, studentCode: student.studentCode, fullName: student.fullName },
       academicYear: year.code,
       charges: charges.map((c) => ({ feeHead: presentHead(c.feeHead), amount: money(c.amount) })),
+      adjustments: adjustments.map(presentEntry),
       receipts: receipts.map(presentReceipt),
       totals: {
-        charged: formatMoney(charged),
-        paid: formatMoney(paid),
-        outstanding: formatMoney(charged - paid),
+        charged: formatMoney(totals.charged),
+        adjustments: formatMoney(adjusted),
+        waived: formatMoney(-waived),
+        paid: formatMoney(totals.paid),
+        outstanding: formatMoney(totals.outstanding),
       },
     };
   });
 }
+
+const presentEntry = (a) => ({
+  id: a.publicId,
+  kind: a.kind,
+  feeHead: a.feeHead ? presentHead(a.feeHead) : undefined,
+  amount: money(a.amount),
+  reason: a.reason,
+  createdAt: a.createdAt.toISOString(),
+});
+
+/**
+ * Adds an adjustment (signed) or a waiver (forgives an amount) as a ledger entry.
+ * Refused if it would take the fee head or the student's total below zero.
+ */
+async function addLedgerEntry(tenantId, actorUserId, studentPublicId, input, kind) {
+  return withTenant(tenantId, async (tx) => {
+    const student = await tx.student.findUnique({ where: { publicId: requirePublicId(studentPublicId, "Student") } });
+    if (!student) throw notFound("Student");
+    const year = await yearOrThrow(tx, input.academicYearId);
+    const head = await tx.feeHead.findUnique({ where: { publicId: requirePublicId(input.feeHeadId, "Fee head") } });
+    if (!head) throw notFound("Fee head");
+
+    await lockStudent(tx, student.id);
+
+    const chargeCount = await tx.feeCharge.count({
+      where: { studentId: student.id, academicYearId: year.id, feeHeadId: head.id },
+    });
+    if (chargeCount === 0) {
+      throw new AppError(422, ERROR_CODE.UNPROCESSABLE, `No ${head.name} charge exists for this student and year`);
+    }
+
+    const delta = kind === "waiver" ? -parseMoney(input.amount) : parseSignedMoney(input.amount);
+
+    const headCharged = await tx.feeCharge.aggregate({
+      where: { studentId: student.id, academicYearId: year.id, feeHeadId: head.id },
+      _sum: { amount: true },
+    });
+    const headEntries = await tx.feeAdjustment.aggregate({
+      where: { studentId: student.id, academicYearId: year.id, feeHeadId: head.id },
+      _sum: { amount: true },
+    });
+    const headNet = moneyFromDb(headCharged._sum.amount ?? 0) + moneyFromDb(headEntries._sum.amount ?? 0);
+    if (headNet + delta < 0n) {
+      throw new AppError(422, ERROR_CODE.UNPROCESSABLE, `${head.name} would go below zero; it is ${formatMoney(headNet)} now`);
+    }
+
+    const totals = await ledgerTotals(tx, student.id, year.id);
+    if (totals.outstanding + delta < 0n) {
+      throw new AppError(422, ERROR_CODE.UNPROCESSABLE, `The balance would go below zero; it is ${formatMoney(totals.outstanding)} now`);
+    }
+
+    let entry;
+    try {
+      entry = await tx.feeAdjustment.create({
+        data: {
+          tenantId: BigInt(tenantId),
+          studentId: student.id,
+          academicYearId: year.id,
+          feeHeadId: head.id,
+          kind,
+          amount: formatMoney(delta),
+          reason: input.reason,
+          createdById: BigInt(actorUserId),
+        },
+        include: { feeHead: true },
+      });
+    } catch (err) {
+      translateDbError(err, { notFound: "The user recording this entry no longer exists" });
+    }
+    await writeAudit(tx, {
+      tenantId, actorUserId, action: `fee_${kind}.create`, entity: "student", entityId: student.id,
+      detail: { academicYear: year.code, feeHead: head.code, amount: formatMoney(delta), reason: input.reason },
+    });
+    return presentEntry(entry);
+  });
+}
+
+export const addAdjustment = (tenantId, actorUserId, studentPublicId, input) =>
+  addLedgerEntry(tenantId, actorUserId, studentPublicId, input, "adjustment");
+
+export const addWaiver = (tenantId, actorUserId, studentPublicId, input) =>
+  addLedgerEntry(tenantId, actorUserId, studentPublicId, input, "waiver");
 
 // ---- Receipts --------------------------------------------------------------
 

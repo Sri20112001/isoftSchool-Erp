@@ -1,4 +1,4 @@
-// iSoftErp Next: schema through Phase 3 (fees).
+// iSoftErp Next: schema through Phase 3b (fee adjustments and waivers).
 // Tenant-owned tables carry tenant_id and are protected by RLS (migrations 0002, 0003).
 // Global tables (users, organisations, tenants) have no RLS; they are read through
 // resolver functions or by the owner role.
@@ -52,6 +52,7 @@ model Tenant {
   feeHeads     FeeHead[]
   feePlans     FeePlan[]
   feeCharges   FeeCharge[]
+  feeAdjustments FeeAdjustment[]
 
   @@map("tenants")
 }
@@ -67,6 +68,7 @@ model User {
 
   memberships Membership[]
   auditLogs   AuditLog[]
+  feeAdjustments FeeAdjustment[]
 
   @@map("users")
 }
@@ -129,6 +131,7 @@ model Student {
   tenant      Tenant       @relation(fields: [tenantId], references: [id])
   enrollments Enrollment[]
   feeCharges  FeeCharge[]
+  feeAdjustments FeeAdjustment[]
   receipts    Receipt[]
 
   @@unique([tenantId, studentCode])
@@ -150,6 +153,7 @@ model AcademicYear {
   enrollments Enrollment[]
   feePlans    FeePlan[]
   feeCharges  FeeCharge[]
+  feeAdjustments FeeAdjustment[]
   receipts    Receipt[]
 
   @@unique([tenantId, code])
@@ -263,6 +267,7 @@ model FeeHead {
   tenant      Tenant       @relation(fields: [tenantId], references: [id])
   feePlans    FeePlan[]
   feeCharges  FeeCharge[]
+  feeAdjustments FeeAdjustment[]
 
   @@unique([tenantId, code])
   @@unique([tenantId, id])
@@ -286,6 +291,29 @@ model FeePlan {
 
   @@unique([tenantId, academicYearId, classId, feeHeadId])
   @@map("fee_plans")
+}
+
+model FeeAdjustment {
+  id             BigInt   @id @default(autoincrement())
+  publicId       String   @unique @default(uuid()) @db.Uuid @map("public_id")
+  tenantId       BigInt   @map("tenant_id")
+  studentId      BigInt   @map("student_id")
+  academicYearId BigInt   @map("academic_year_id")
+  feeHeadId      BigInt   @map("fee_head_id")
+  kind           String   @db.VarChar(20)
+  amount         Decimal  @db.Decimal(18, 2)
+  reason         String   @db.VarChar(200)
+  createdById    BigInt   @map("created_by")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant       Tenant       @relation(fields: [tenantId], references: [id])
+  student      Student      @relation(fields: [tenantId, studentId], references: [tenantId, id])
+  academicYear AcademicYear @relation(fields: [tenantId, academicYearId], references: [tenantId, id])
+  feeHead      FeeHead      @relation(fields: [tenantId, feeHeadId], references: [tenantId, id])
+  createdBy    User         @relation(fields: [createdById], references: [id])
+
+  @@index([tenantId, studentId, academicYearId])
+  @@map("fee_adjustments")
 }
 
 model FeeCharge {
