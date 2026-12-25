@@ -8,6 +8,8 @@ import { sessionMiddleware } from "./middleware/session.js";
 import { loadMembership } from "./middleware/membership.js";
 import { authRouter } from "./modules/auth/auth.routes.js";
 import { tenantRouter } from "./modules/tenant/tenant.routes.js";
+import { academicsRouter } from "./modules/academics/academics.routes.js";
+import { studentsRouter } from "./modules/students/students.routes.js";
 
 const WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
@@ -39,6 +41,8 @@ export function createApp() {
   });
   api.use("/auth", authRouter);
   api.use(tenantRouter);
+  api.use("/academics", academicsRouter);
+  api.use("/students", studentsRouter);
   app.use("/api/v1", api);
 
   app.use((_req, _res, next) => {
@@ -48,7 +52,9 @@ export function createApp() {
   // Maps client errors by their own status and reports unexpected errors as 500.
   app.use((err, req, res, _next) => {
     if (err instanceof AppError) {
-      res.status(err.status).json({ error: { code: err.code, message: err.message } });
+      const body = { error: { code: err.code, message: err.message } };
+      if (err.details !== undefined) body.error.details = err.details;
+      res.status(err.status).json(body);
       return;
     }
     if (err?.type === "entity.parse.failed") {

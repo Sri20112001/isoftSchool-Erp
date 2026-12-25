@@ -18,4 +18,14 @@ iSoftErp Next: multi-tenant school ERP. Backend: Express 5 + Prisma + PostgreSQL
 - `npm run test:sql -w @isofterp/api` checks RLS, the resolver and the receipt counter directly in SQL.
 - `npm run provision -w @isofterp/api -- --code <code> --name "<name>" --admin-email <email>` creates a school.
 
-See `apps/api` for the Phase 0 and Phase 1 checklists.
+## Phase 2 (academics and students)
+
+- Academic years, classes, sections and subjects: `/api/v1/academics/...`. Reading needs `academics.read`, writing needs `academics.manage` (admin only).
+- Students and enrolments: `/api/v1/students/...`. Reading needs `students.read`, writing needs `students.write`.
+- Bulk import: `POST /api/v1/students/import` takes `{ "rows": [...] }` (max 500). It is a dry run unless the query has `dryRun=false`. A file with any error is refused whole, and the error lists the row.
+- SQL checks for the Phase 2 tables: `npm run test:sql -w @isofterp/api` runs `verify-academics.mjs` too.
+- Unit tests that need no database: `node --test test/unit/*.test.js`.
+
+Migrations must be run as the owner role (`erp_owner`). Running them as a superuser leaves the new objects owned by the wrong role.
+
+The `apps/api` folder holds the Phase 0 to 2 checklists.
