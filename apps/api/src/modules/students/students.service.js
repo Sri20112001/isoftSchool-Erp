@@ -5,6 +5,7 @@ import { AppError } from "../../lib/errors.js";
 import { ERROR_CODE } from "../../constants/platform.js";
 import { notFound, requirePublicId } from "../../lib/public-id.js";
 import { dateOnly, toDateColumn } from "../../lib/validate.js";
+import { formatMoney, moneyFromDb, parseMoney } from "../../lib/money.js";
 import { MAX_IMPORT_ROWS, validateImportRows } from "./students.import.js";
 
 const presentStudent = (s) => ({
@@ -156,10 +157,46 @@ export async function enrollStudent(tenantId, actorUserId, studentPublicId, inpu
 
 class DryRunRollback extends Error {}
 
+const OPENING_CODE = "OPENING";
+
+/** Sets a student's opening balance for a year. Refused if the figure changes once payments or adjustments exist. */
+async function applyOpeningBalance(tx, tenantId, student, year, paise, rowNo) {
+  const head = await tx.feeHead.upsert({
+    where: { tenantId_code: { tenantId, code: OPENING_CODE } },
+    create: { tenantId, code: OPENING_CODE, name: "Opening balance" },
+    update: {},
+  });
+  const amount = formatMoney(paise);
+  const key = {
+    tenantId_studentId_academicYearId_feeHeadId: {
+      tenantId, studentId: student.id, academicYearId: year.id, feeHeadId: head.id,
+    },
+  };
+  const existing = await tx.feeCharge.findUnique({ where: key });
+  if (!existing) {
+    await tx.feeCharge.create({
+      data: { tenantId, studentId: student.id, academicYearId: year.id, feeHeadId: head.id, amount },
+    });
+    return;
+  }
+  if (moneyFromDb(existing.amount) === paise) return;
+  const movements =
+    (await tx.receipt.count({ where: { studentId: student.id, academicYearId: year.id } })) +
+    (await tx.feeAdjustment.count({ where: { studentId: student.id, academicYearId: year.id } }));
+  if (movements > 0) {
+    throw new AppError(
+      409,
+      ERROR_CODE.CONFLICT,
+      `Row ${rowNo}: opening balance differs from the stored one, and this student already has payments or adjustments this year`,
+    );
+  }
+  await tx.feeCharge.update({ where: { id: existing.id }, data: { amount } });
+}
+
 /**
- * Imports students and enrolments as one transaction. Any failure rolls back the
- * whole file. With dryRun the transaction is always rolled back, so the counts
- * show exactly what a real run would do.
+ * Imports students, enrolments and opening balances as one transaction. Any failure rolls back the
+ * whole file. With dryRun the transaction always rolls back, so the counts show what a real run would do.
+ * The response reconciles the file's opening balances with the ledger after the import.
  */
 export async function importStudents(tenantId, actorUserId, rawRows, { dryRun }) {
   if (!Array.isArray(rawRows) || rawRows.length === 0) {
@@ -174,8 +211,14 @@ export async function importStudents(tenantId, actorUserId, rawRows, { dryRun })
   }
 
   const summary = { students: { created: 0, updated: 0 }, enrollments: { created: 0, updated: 0 } };
+  let fileTotal = 0n;
+  let openingRows = 0;
+  const pairs = [];
+  let ledgerTotal = 0n;
+
   try {
     await withTenant(tenantId, async (tx) => {
+      const tid = BigInt(tenantId);
       for (const row of plan.rows) {
         const data = {
           fullName: row.fullName,
@@ -184,24 +227,36 @@ export async function importStudents(tenantId, actorUserId, rawRows, { dryRun })
           guardianPhone: row.guardianPhone ?? null,
         };
         const existing = await tx.student.findUnique({
-          where: { tenantId_studentCode: { tenantId: BigInt(tenantId), studentCode: row.studentCode } },
+          where: { tenantId_studentCode: { tenantId: tid, studentCode: row.studentCode } },
         });
         let student;
         if (existing) {
           student = await tx.student.update({ where: { id: existing.id }, data });
           summary.students.updated += 1;
         } else {
-          student = await tx.student.create({
-            data: { ...data, tenantId: BigInt(tenantId), studentCode: row.studentCode },
-          });
+          student = await tx.student.create({ data: { ...data, tenantId: tid, studentCode: row.studentCode } });
           summary.students.created += 1;
         }
 
+        let year = null;
+        if (row.academicYearCode) {
+          year = await tx.academicYear.findUnique({
+            where: { tenantId_code: { tenantId: tid, code: row.academicYearCode } },
+          });
+          if (!year) throw new AppError(422, ERROR_CODE.UNPROCESSABLE, `Row ${row.row}: unknown academic year ${row.academicYearCode}`);
+        }
+
+        if (row.openingBalance !== undefined) {
+          const paise = parseMoney(row.openingBalance);
+          if (paise > 0n) {
+            await applyOpeningBalance(tx, tid, student, year, paise, row.row);
+            fileTotal += paise;
+            openingRows += 1;
+            pairs.push([student.id, year.id]);
+          }
+        }
+
         if (!row.className) continue;
-        const year = await tx.academicYear.findUnique({
-          where: { tenantId_code: { tenantId: BigInt(tenantId), code: row.academicYearCode } },
-        });
-        if (!year) throw new AppError(422, ERROR_CODE.UNPROCESSABLE, `Row ${row.row}: unknown academic year ${row.academicYearCode}`);
         const cls = await tx.schoolClass.findFirst({
           where: { name: { equals: row.className, mode: "insensitive" } },
         });
@@ -212,9 +267,7 @@ export async function importStudents(tenantId, actorUserId, rawRows, { dryRun })
         if (!section) throw new AppError(422, ERROR_CODE.UNPROCESSABLE, `Row ${row.row}: unknown section ${row.sectionName} in ${row.className}`);
 
         const enrollKey = {
-          tenantId_academicYearId_studentId: {
-            tenantId: BigInt(tenantId), academicYearId: year.id, studentId: student.id,
-          },
+          tenantId_academicYearId_studentId: { tenantId: tid, academicYearId: year.id, studentId: student.id },
         };
         const enrollData = { sectionId: section.id, rollNo: row.rollNo ?? null };
         try {
@@ -224,7 +277,7 @@ export async function importStudents(tenantId, actorUserId, rawRows, { dryRun })
             summary.enrollments.updated += 1;
           } else {
             await tx.enrollment.create({
-              data: { ...enrollData, tenantId: BigInt(tenantId), academicYearId: year.id, studentId: student.id },
+              data: { ...enrollData, tenantId: tid, academicYearId: year.id, studentId: student.id },
             });
             summary.enrollments.created += 1;
           }
@@ -236,14 +289,30 @@ export async function importStudents(tenantId, actorUserId, rawRows, { dryRun })
         }
       }
 
+      // Reconcile: sum the OPENING charges actually in the ledger for the rows this file touched.
+      for (const [studentId, academicYearId] of pairs) {
+        const sum = await tx.feeCharge.aggregate({
+          where: { studentId, academicYearId, feeHead: { code: OPENING_CODE } },
+          _sum: { amount: true },
+        });
+        ledgerTotal += moneyFromDb(sum._sum.amount ?? 0);
+      }
+
       if (dryRun) throw new DryRunRollback();
       await writeAudit(tx, {
-        tenantId, actorUserId, action: "students.import", entity: "student", detail: { rows: plan.rows.length, ...summary },
+        tenantId, actorUserId, action: "students.import", entity: "student",
+        detail: { rows: plan.rows.length, ...summary, openingRows, openingTotal: formatMoney(fileTotal) },
       });
     });
   } catch (err) {
-    if (err instanceof DryRunRollback) return { dryRun: true, rows: plan.rows.length, ...summary };
-    throw err;
+    if (!(err instanceof DryRunRollback)) throw err;
   }
-  return { dryRun: false, rows: plan.rows.length, ...summary };
+
+  const openingBalance = {
+    rows: openingRows,
+    fileTotal: formatMoney(fileTotal),
+    ledgerTotal: formatMoney(ledgerTotal),
+    reconciled: fileTotal === ledgerTotal,
+  };
+  return { dryRun: Boolean(dryRun), rows: plan.rows.length, ...summary, openingBalance };
 }

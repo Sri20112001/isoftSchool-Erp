@@ -43,7 +43,11 @@ export const collectInput = z
     mode: z.enum(PAYMENT_MODES),
     reference: z.string().trim().min(1).max(60).optional().nullable(),
   })
-  .strict();
+  .strict()
+  .refine((c) => c.mode === "cash" || (c.reference && c.reference.length > 0), {
+    message: "Bank, UPI, cheque and card payments need a reference (UTR, cheque number or transaction id)",
+    path: ["reference"],
+  });
 
 export const voidInput = z.object({ reason: z.string().trim().min(3).max(200) }).strict();
 

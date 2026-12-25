@@ -57,9 +57,19 @@ export const importRow = studentInput
     className: z.string().trim().min(1).max(60).optional(),
     sectionName: z.string().trim().min(1).max(20).optional(),
     rollNo: z.coerce.number().int().min(1).max(9999).optional(),
+    // Amount owed at the start of the year, from the old system. Stored as a charge under OPENING.
+    openingBalance: z
+      .string()
+      .trim()
+      .regex(/^\d{1,13}(\.\d{1,2})?$/, "Opening balance must be a positive amount like 1500.50")
+      .optional(),
   })
   .refine(
     (r) => !r.className || (r.academicYearCode && r.sectionName),
     { message: "className needs academicYearCode and sectionName", path: ["className"] },
   )
-  .refine((r) => !r.rollNo || r.className, { message: "rollNo needs a class", path: ["rollNo"] });
+  .refine((r) => !r.rollNo || r.className, { message: "rollNo needs a class", path: ["rollNo"] })
+  .refine((r) => r.openingBalance === undefined || r.academicYearCode, {
+    message: "openingBalance needs academicYearCode",
+    path: ["openingBalance"],
+  });
