@@ -1,4 +1,4 @@
-// iSoftErp Next: schema through Phase 2.
+// iSoftErp Next: schema through Phase 3 (fees).
 // Tenant-owned tables carry tenant_id and are protected by RLS (migrations 0002, 0003).
 // Global tables (users, organisations, tenants) have no RLS; they are read through
 // resolver functions or by the owner role.
@@ -49,6 +49,9 @@ model Tenant {
   sections     Section[]
   subjects     Subject[]
   enrollments  Enrollment[]
+  feeHeads     FeeHead[]
+  feePlans     FeePlan[]
+  feeCharges   FeeCharge[]
 
   @@map("tenants")
 }
@@ -125,6 +128,8 @@ model Student {
 
   tenant      Tenant       @relation(fields: [tenantId], references: [id])
   enrollments Enrollment[]
+  feeCharges  FeeCharge[]
+  receipts    Receipt[]
 
   @@unique([tenantId, studentCode])
   @@unique([tenantId, id])
@@ -143,6 +148,9 @@ model AcademicYear {
 
   tenant      Tenant       @relation(fields: [tenantId], references: [id])
   enrollments Enrollment[]
+  feePlans    FeePlan[]
+  feeCharges  FeeCharge[]
+  receipts    Receipt[]
 
   @@unique([tenantId, code])
   @@unique([tenantId, id])
@@ -159,6 +167,7 @@ model SchoolClass {
 
   tenant   Tenant    @relation(fields: [tenantId], references: [id])
   sections Section[]
+  feePlans FeePlan[]
 
   @@unique([tenantId, name])
   @@unique([tenantId, id])
@@ -218,20 +227,84 @@ model Enrollment {
 }
 
 model Receipt {
-  id           BigInt   @id @default(autoincrement())
-  publicId     String   @unique @default(uuid()) @db.Uuid @map("public_id")
-  tenantId     BigInt   @map("tenant_id")
-  academicYear String   @map("academic_year") @db.VarChar(9)
-  receiptSeq   BigInt   @map("receipt_seq")
-  receiptNo    String   @map("receipt_no") @db.VarChar(60)
-  amount       Decimal  @db.Decimal(18, 2)
-  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  id             BigInt    @id @default(autoincrement())
+  publicId       String    @unique @default(uuid()) @db.Uuid @map("public_id")
+  tenantId       BigInt    @map("tenant_id")
+  academicYear   String    @map("academic_year") @db.VarChar(9)
+  receiptSeq     BigInt    @map("receipt_seq")
+  receiptNo      String    @map("receipt_no") @db.VarChar(60)
+  amount         Decimal   @db.Decimal(18, 2)
+  studentId      BigInt    @map("student_id")
+  academicYearId BigInt    @map("academic_year_id")
+  mode           String    @db.VarChar(20)
+  reference      String?   @db.VarChar(60)
+  voidedAt       DateTime? @map("voided_at") @db.Timestamptz(6)
+  voidReason     String?   @map("void_reason") @db.VarChar(200)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  tenant Tenant @relation(fields: [tenantId], references: [id])
+  tenant          Tenant       @relation(fields: [tenantId], references: [id])
+  student         Student      @relation(fields: [tenantId, studentId], references: [tenantId, id])
+  academicYearRef AcademicYear @relation(fields: [tenantId, academicYearId], references: [tenantId, id])
 
   @@unique([tenantId, academicYear, receiptSeq])
   @@unique([tenantId, receiptNo])
+  @@index([tenantId, studentId, academicYearId])
   @@map("receipts")
+}
+
+model FeeHead {
+  id        BigInt   @id @default(autoincrement())
+  publicId  String   @unique @default(uuid()) @db.Uuid @map("public_id")
+  tenantId  BigInt   @map("tenant_id")
+  code      String   @db.VarChar(20)
+  name      String   @db.VarChar(120)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant      Tenant       @relation(fields: [tenantId], references: [id])
+  feePlans    FeePlan[]
+  feeCharges  FeeCharge[]
+
+  @@unique([tenantId, code])
+  @@unique([tenantId, id])
+  @@map("fee_heads")
+}
+
+model FeePlan {
+  id             BigInt   @id @default(autoincrement())
+  publicId       String   @unique @default(uuid()) @db.Uuid @map("public_id")
+  tenantId       BigInt   @map("tenant_id")
+  academicYearId BigInt   @map("academic_year_id")
+  classId        BigInt   @map("class_id")
+  feeHeadId      BigInt   @map("fee_head_id")
+  amount         Decimal  @db.Decimal(18, 2)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant       Tenant       @relation(fields: [tenantId], references: [id])
+  academicYear AcademicYear @relation(fields: [tenantId, academicYearId], references: [tenantId, id])
+  schoolClass  SchoolClass  @relation(fields: [tenantId, classId], references: [tenantId, id])
+  feeHead      FeeHead      @relation(fields: [tenantId, feeHeadId], references: [tenantId, id])
+
+  @@unique([tenantId, academicYearId, classId, feeHeadId])
+  @@map("fee_plans")
+}
+
+model FeeCharge {
+  id             BigInt   @id @default(autoincrement())
+  publicId       String   @unique @default(uuid()) @db.Uuid @map("public_id")
+  tenantId       BigInt   @map("tenant_id")
+  studentId      BigInt   @map("student_id")
+  academicYearId BigInt   @map("academic_year_id")
+  feeHeadId      BigInt   @map("fee_head_id")
+  amount         Decimal  @db.Decimal(18, 2)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant       Tenant       @relation(fields: [tenantId], references: [id])
+  student      Student      @relation(fields: [tenantId, studentId], references: [tenantId, id])
+  academicYear AcademicYear @relation(fields: [tenantId, academicYearId], references: [tenantId, id])
+  feeHead      FeeHead      @relation(fields: [tenantId, feeHeadId], references: [tenantId, id])
+
+  @@unique([tenantId, studentId, academicYearId, feeHeadId])
+  @@map("fee_charges")
 }
 
 model ReceiptCounter {

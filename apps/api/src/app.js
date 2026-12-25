@@ -10,6 +10,7 @@ import { authRouter } from "./modules/auth/auth.routes.js";
 import { tenantRouter } from "./modules/tenant/tenant.routes.js";
 import { academicsRouter } from "./modules/academics/academics.routes.js";
 import { studentsRouter } from "./modules/students/students.routes.js";
+import { feesRouter } from "./modules/fees/fees.routes.js";
 
 const WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
@@ -43,6 +44,7 @@ export function createApp() {
   api.use(tenantRouter);
   api.use("/academics", academicsRouter);
   api.use("/students", studentsRouter);
+  api.use("/fees", feesRouter);
   app.use("/api/v1", api);
 
   app.use((_req, _res, next) => {

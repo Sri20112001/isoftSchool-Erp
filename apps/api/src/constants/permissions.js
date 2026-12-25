@@ -8,6 +8,7 @@ export const PERMISSION = Object.freeze({
   STUDENTS_WRITE: "students.write",
   FEES_READ: "fees.read",
   FEES_COLLECT: "fees.collect",
+  FEES_MANAGE: "fees.manage",
   ADMISSIONS_READ: "admissions.read",
   ADMISSIONS_MANAGE: "admissions.manage",
   ACADEMICS_READ: "academics.read",
