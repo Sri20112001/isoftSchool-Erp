@@ -18,6 +18,14 @@ iSoftErp Next: multi-tenant school ERP. Backend: Express 5 + Prisma + PostgreSQL
 - `npm run test:sql -w @isofterp/api` checks RLS, the resolver and the receipt counter directly in SQL.
 - `npm run provision -w @isofterp/api -- --code <code> --name "<name>" --admin-email <email>` creates a school.
 
+## Phase 3 (fees)
+
+- Fee heads: `/api/v1/fees/heads`. Fee plans set the amount per class, year and head: `/api/v1/fees/plans`.
+- `POST /api/v1/fees/charges/generate` creates charges for active enrolled students. Running it twice creates nothing new. A plan change does not alter charges already generated.
+- Collecting: `POST /api/v1/fees/receipts` locks the student row, refuses more than the outstanding balance, and issues the next gap-free receipt number (`RC/<year>/<six digits>`).
+- Voiding: `POST /api/v1/fees/receipts/:id/void` (admin only). Receipts are never deleted or edited. A void keeps the number and records the reason.
+- Money is held as whole paise in JavaScript and `NUMERIC(18,2)` in PostgreSQL.
+
 ## Phase 2 (academics and students)
 
 - Academic years, classes, sections and subjects: `/api/v1/academics/...`. Reading needs `academics.read`, writing needs `academics.manage` (admin only).

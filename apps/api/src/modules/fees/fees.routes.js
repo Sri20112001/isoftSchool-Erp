@@ -1,0 +1,59 @@
+import { Router } from "express";
+import { requirePermission } from "../../middleware/policy.js";
+import { PERMISSION } from "../../constants/permissions.js";
+import { parseOrThrow } from "../../lib/validate.js";
+import {
+  collectInput,
+  feeHeadInput,
+  generateInput,
+  planInput,
+  voidInput,
+  yearQuery,
+} from "./fees.schemas.js";
+import * as svc from "./fees.service.js";
+
+export const feesRouter = Router();
+
+const read = requirePermission(PERMISSION.FEES_READ);
+const collect = requirePermission(PERMISSION.FEES_COLLECT);
+const manage = requirePermission(PERMISSION.FEES_MANAGE);
+const actor = (req) => req.session.userId;
+
+feesRouter.get("/heads", read, async (req, res) => {
+  res.json({ items: await svc.listFeeHeads(req.tenant.id) });
+});
+
+feesRouter.post("/heads", manage, async (req, res) => {
+  const input = parseOrThrow(feeHeadInput, req.body);
+  res.status(201).json(await svc.createFeeHead(req.tenant.id, actor(req), input));
+});
+
+feesRouter.get("/plans", read, async (req, res) => {
+  const q = parseOrThrow(yearQuery, req.query);
+  res.json({ items: await svc.listPlans(req.tenant.id, q.academicYearId) });
+});
+
+feesRouter.post("/plans", manage, async (req, res) => {
+  const input = parseOrThrow(planInput, req.body);
+  res.json(await svc.upsertPlan(req.tenant.id, actor(req), input));
+});
+
+feesRouter.post("/charges/generate", manage, async (req, res) => {
+  const input = parseOrThrow(generateInput, req.body);
+  res.json(await svc.generateCharges(req.tenant.id, actor(req), input.academicYearId));
+});
+
+feesRouter.get("/students/:studentId", read, async (req, res) => {
+  const q = parseOrThrow(yearQuery, req.query);
+  res.json(await svc.getStudentFees(req.tenant.id, req.params.studentId, q.academicYearId));
+});
+
+feesRouter.post("/receipts", collect, async (req, res) => {
+  const input = parseOrThrow(collectInput, req.body);
+  res.status(201).json(await svc.collectPayment(req.tenant.id, actor(req), input));
+});
+
+feesRouter.post("/receipts/:id/void", manage, async (req, res) => {
+  const input = parseOrThrow(voidInput, req.body);
+  res.json(await svc.voidReceipt(req.tenant.id, actor(req), req.params.id, input.reason));
+});

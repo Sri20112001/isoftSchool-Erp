@@ -83,10 +83,16 @@ await check("school B cannot insert a row tagged with school A's id", async () =
 });
 
 await check("duplicate receipt sequence is allowed across schools, not within one", async () => {
-  for (const t of [ta, tb]) {
-    await asTenant(owner, t, "INSERT INTO receipts (public_id, tenant_id, academic_year, receipt_seq, receipt_no, amount) VALUES (gen_random_uuid(), $1, '2026-27', 1, $2, 100)", [t, `R-${t}`]);
-  }
-  await assert.rejects(asTenant(owner, ta, "INSERT INTO receipts (public_id, tenant_id, academic_year, receipt_seq, receipt_no, amount) VALUES (gen_random_uuid(), $1, '2026-27', 1, 'dup', 100)", [ta]), /duplicate key/);
+  // Receipts now need a student and a year (Phase 3). Each school gets its own.
+  const receiptRow = async (t, seq, no) => {
+    await asTenant(owner, t, `INSERT INTO academic_years (public_id, tenant_id, code, starts_on, ends_on) VALUES (gen_random_uuid(), $1, '2026-27', '2026-04-01', '2027-03-31') ON CONFLICT DO NOTHING`, [t]);
+    await asTenant(owner, t, `INSERT INTO receipts (public_id, tenant_id, academic_year, receipt_seq, receipt_no, amount, student_id, academic_year_id, mode)
+      VALUES (gen_random_uuid(), $1, '2026-27', $2, $3, 100,
+              (SELECT id FROM students WHERE tenant_id = $1 LIMIT 1),
+              (SELECT id FROM academic_years WHERE tenant_id = $1 LIMIT 1), 'cash')`, [t, seq, no]);
+  };
+  for (const t of [ta, tb]) await receiptRow(t, 1, `R-${t}`);
+  await assert.rejects(receiptRow(ta, 1, "dup"), /duplicate key/);
 });
 
 await check("list_memberships_for_user returns both schools without tenant context", async () => {
