@@ -16,6 +16,7 @@ import { paymentsRouter } from "./modules/payments/payments.routes.js";
 import { handleWebhook } from "./modules/payments/payments.service.js";
 import { instalmentsRouter } from "./modules/fees/instalments.routes.js";
 import { portalRouter } from "./modules/portal/portal.routes.js";
+import { publicAdmissionsRouter } from "./modules/admissions/public-admissions.routes.js";
 import { groupsRouter } from "./modules/groups/groups.routes.js";
 
 const WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
@@ -70,6 +71,7 @@ export function createApp() {
   api.use("/students", studentsRouter);
   api.use("/fees/instalments", instalmentsRouter);
   api.use("/fees", feesRouter);
+  api.use("/public/admissions", publicAdmissionsRouter);
   api.use("/admissions", admissionsRouter);
   api.use("/payments", paymentsRouter);
   api.use("/portal", portalRouter);

@@ -388,6 +388,8 @@ model AdmissionSeat {
 
 model AdmissionApplication {
   id             BigInt    @id @default(autoincrement())
+  source         String    @default("walk_in") @db.VarChar(20)
+  applicantEmail String?   @map("applicant_email") @db.VarChar(254)
   publicId       String    @unique @default(uuid()) @db.Uuid @map("public_id")
   tenantId       BigInt    @map("tenant_id")
   academicYearId BigInt    @map("academic_year_id")

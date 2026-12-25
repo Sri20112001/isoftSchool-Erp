@@ -17,6 +17,8 @@ const presentApplication = (a) => ({
   decisionNote: a.decisionNote,
   decidedAt: a.decidedAt ? a.decidedAt.toISOString() : null,
   createdAt: a.createdAt.toISOString(),
+  source: a.source,
+  applicantEmail: a.applicantEmail ?? null,
 });
 
 async function classOrThrow(tx, publicId) {
@@ -184,3 +186,48 @@ export async function admitApplicant(tenantId, actorUserId, publicId, input) {
     return { application: presentApplication(updated), studentId: student.publicId };
   });
 }
+
+/**
+ * An online application from the school's public form. Only classes with seats left in the year accept
+ * one. A second pending application for the same child, class and year is refused by the database.
+ */
+export async function applyOnline(tenantId, input) {
+  return withTenant(tenantId, async (tx) => {
+    const year = input.academicYearId
+      ? await yearOrThrow(tx, input.academicYearId)
+      : await tx.academicYear.findFirst({ where: { isCurrent: true } });
+    if (!year) throw new AppError(422, ERROR_CODE.UNPROCESSABLE, "Admissions are not open: no current academic year");
+    const cls = await classOrThrow(tx, input.classId);
+
+    const seat = await tx.admissionSeat.findUnique({
+      where: { tenantId_academicYearId_classId: { tenantId: BigInt(tenantId), academicYearId: year.id, classId: cls.id } },
+    });
+    const admitted = await tx.admissionApplication.count({
+      where: { academicYearId: year.id, classId: cls.id, status: "admitted" },
+    });
+    if (!seat || seat.seats - admitted <= 0) {
+      throw new AppError(422, ERROR_CODE.UNPROCESSABLE, "Admissions are not open for this class");
+    }
+
+    let app;
+    try {
+      app = await tx.admissionApplication.create({
+        data: {
+          tenantId: BigInt(tenantId),
+          academicYearId: year.id,
+          classId: cls.id,
+          applicantName: input.applicantName,
+          dateOfBirth: toDateColumn(input.dateOfBirth),
+          guardianName: input.guardianName,
+          guardianPhone: input.guardianPhone,
+          applicantEmail: input.applicantEmail,
+          source: "online",
+        },
+      });
+    } catch (err) {
+      translateDbError(err, { conflict: "An application for this child is already waiting for review" });
+    }
+    return { id: app.publicId, status: app.status, submittedAt: app.createdAt.toISOString() };
+  });
+}
+

@@ -95,3 +95,10 @@ Group dashboard (`GET /api/v1/groups/:orgCode/summary`):
 Mock channels (tests and local work only): `NOTIFY_MOCK_ENABLED=true` records messages in memory. Production refuses to start with it enabled.
 
 Tests: `npm run test:unit` covers the instalment, retry, time-zone and template rules. `npm run test:sql` includes `verify-portal-notifications-groups.mjs`.
+
+## Online admission applications
+
+- `POST /api/v1/public/admissions/applications` takes an application from the school's public form. It needs no sign-in, and the school comes from the host name. It is rate-limited per network: 10 submissions an hour.
+- The class must have seats left in the year. Otherwise the request is refused with "Admissions are not open for this class".
+- A child can have one pending application per class and year. The database enforces this, ignoring case. A decided application does not block a new one.
+- Staff review online applications with the existing admit, reject and withdraw endpoints. Each application records its source as `online` or `walk_in`.

@@ -14,7 +14,7 @@
     "db:migrate:dev": "prisma migrate dev",
     "provision": "node --env-file=../../.env scripts/provision-school.js",
     "test": "node --env-file=../../.env --test --test-concurrency=1 'test/**/*.test.js'",
-    "test:sql": "node --env-file=../../.env test/sql/verify-policies.mjs && node --env-file=../../.env test/sql/verify-academics.mjs && node --env-file=../../.env test/sql/verify-fees.mjs && node --env-file=../../.env test/sql/verify-adjustments.mjs && node --env-file=../../.env test/sql/verify-fee-exit.mjs && node --env-file=../../.env test/sql/verify-admissions-payments.mjs && node --env-file=../../.env test/sql/verify-portal-notifications-groups.mjs && node --env-file=../../.env test/sql/verify-school-profile.mjs",
+    "test:sql": "node --env-file=../../.env test/sql/verify-policies.mjs && node --env-file=../../.env test/sql/verify-academics.mjs && node --env-file=../../.env test/sql/verify-fees.mjs && node --env-file=../../.env test/sql/verify-adjustments.mjs && node --env-file=../../.env test/sql/verify-fee-exit.mjs && node --env-file=../../.env test/sql/verify-admissions-payments.mjs && node --env-file=../../.env test/sql/verify-portal-notifications-groups.mjs && node --env-file=../../.env test/sql/verify-school-profile.mjs && node --env-file=../../.env test/sql/verify-online-applications.mjs",
     "worker": "node src/worker.js",
     "test:unit": "node --test test/unit/*.test.js test/permissions.test.js"
   },
