@@ -18,6 +18,10 @@ import { requireIdempotencyKey } from "../../lib/idempotency.js";
 import { renderReceiptPdf } from "./receipt-pdf.js";
 import { z } from "zod";
 import { renderFeeStructurePdf } from "./fee-structure-pdf.js";
+import { dailyCollections } from "./collections.service.js";
+import { todayIn } from "../../lib/school-time.js";
+import { isRealDate } from "../../lib/validate.js";
+import { DEFAULT_TIME_ZONE } from "../../constants/school.js";
 
 export const feesRouter = Router();
 
@@ -94,5 +98,13 @@ feesRouter.get("/structure/pdf", read, async (req, res) => {
   res.setHeader("Content-Type", "application/pdf");
   res.setHeader("Content-Disposition", `inline; filename="fee-structure-${structure.className.replace(/\s+/g, "-")}-${structure.academicYear}.pdf"`);
   res.send(pdf);
+});
+
+const dailyQuery = z.object({
+  date: z.string().refine(isRealDate, "Use a real date as YYYY-MM-DD").optional(),
+});
+feesRouter.get("/collections/daily", read, async (req, res) => {
+  const q = parseOrThrow(dailyQuery, req.query);
+  res.json(await dailyCollections(req.tenant.id, q.date ?? todayIn(DEFAULT_TIME_ZONE)));
 });
 

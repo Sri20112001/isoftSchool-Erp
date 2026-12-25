@@ -102,3 +102,10 @@ Tests: `npm run test:unit` covers the instalment, retry, time-zone and template 
 - The class must have seats left in the year. Otherwise the request is refused with "Admissions are not open for this class".
 - A child can have one pending application per class and year. The database enforces this, ignoring case. A decided application does not block a new one.
 - Staff review online applications with the existing admit, reject and withdraw endpoints. Each application records its source as `online` or `walk_in`.
+
+## Daily collection summary
+
+- `GET /api/v1/fees/collections/daily?date=YYYY-MM-DD` (needs `fees.read`). Leave out `date` for today in India time.
+- A school day runs from midnight India time (+05:30). The total counts receipts created that day that are still live, grouped by mode.
+- Voided receipts from that day are reported separately, so reversals are visible without reducing the total.
+- Totals only: no student names or receipt numbers.
