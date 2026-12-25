@@ -22,8 +22,8 @@ BEGIN
     EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', t);
     EXECUTE format(
       'CREATE POLICY tenant_isolation ON %I
-         USING (tenant_id = current_setting(''app.tenant_id'', true)::bigint)
-         WITH CHECK (tenant_id = current_setting(''app.tenant_id'', true)::bigint)', t);
+         USING (tenant_id = NULLIF(current_setting(''app.tenant_id'', true), '''')::bigint)
+         WITH CHECK (tenant_id = NULLIF(current_setting(''app.tenant_id'', true), '''')::bigint)', t);
   END LOOP;
 END $$;
 
